@@ -1,0 +1,1868 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>BingoMalus — Aperçu Multijoueur : Roue, HUD &amp; Éditeur Défis/Malus (Forge 1.16.5)</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: #0d0f14;
+    color: #e5e7eb;
+    font-family: ui-monospace, 'Cascadia Mono', 'Consolas', 'Liberation Mono', monospace;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 14px 14px 28px;
+    gap: 12px;
+  }
+
+  /* ─── Control Toolbar ─── */
+  .toolbar {
+    width: 100%;
+    max-width: 1280px;
+    background: #161922;
+    border: 1px solid #2b3040;
+    border-radius: 8px;
+    padding: 10px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  }
+
+  .toolbar-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-badge {
+    background: #eab308; color: #11131a; font-weight: 900; font-size: 11px;
+    padding: 3px 8px; letter-spacing: 0.06em; border: 2px solid #fef08a; box-shadow: 0 2px 0 #854d0e;
+  }
+  .brand h1 { font-size: 14px; font-weight: 800; color: #f9fafb; }
+  .brand small { color: #9ca3af; font-size: 11px; display: block; margin-top: 1px; }
+
+  .controls-row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+  .control-group {
+    display: flex; align-items: center; gap: 4px;
+    background: #0f1118; border: 1px solid #262b3a; padding: 3px 4px; border-radius: 6px;
+  }
+  .control-group-label {
+    font-size: 10px; color: #9ca3af; padding: 0 5px; text-transform: uppercase; letter-spacing: 0.05em;
+  }
+
+  .btn {
+    background: #232838; color: #e5e7eb; border: 1px solid #384057;
+    padding: 5px 9px; font-family: inherit; font-size: 11px; font-weight: 700;
+    border-radius: 4px; cursor: pointer; transition: background 0.12s, border-color 0.12s;
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .btn:hover { background: #2f364c; border-color: #525d7d; }
+  .btn.active { background: #eab308; color: #11131a; border-color: #fde047; }
+  .btn.wheel-btn { background: #92400e; border-color: #f59e0b; color: #fef3c7; }
+  .btn.wheel-btn:hover { background: #b45309; border-color: #fcd34d; }
+  .btn.danger { background: #3b151a; border-color: #7f1d1d; color: #fca5a5; }
+  .btn.danger:hover { background: #541b22; border-color: #ef4444; }
+  .btn.danger.active { background: #dc2626; color: #fff; border-color: #f87171; }
+  .btn.success { background: #143322; border-color: #15803d; color: #86efac; }
+  .btn.success:hover { background: #1a472e; border-color: #22c55e; }
+  select.btn { padding-right: 18px; appearance: auto; }
+
+  /* ─── Minecraft 16:9 Viewport (640x360 mc-px * 2 => 1280x720) ─── */
+  .stage-wrap { width: 100%; max-width: 1280px; position: relative; }
+  .mc-viewport-outer {
+    width: 100%; aspect-ratio: 16 / 9; position: relative; overflow: hidden;
+    border: 3px solid #2b3040; border-radius: 6px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7); background: #000; user-select: none;
+  }
+  .mc-screen {
+    width: 1280px; height: 720px; position: absolute; top: 0; left: 0;
+    transform-origin: top left; overflow: hidden; image-rendering: pixelated;
+  }
+
+  #world-canvas {
+    position: absolute; inset: 0; width: 1280px; height: 720px;
+    image-rendering: pixelated; transition: transform 0.35s ease, filter 0.35s ease;
+  }
+  .mc-screen.sabotage-flip #world-canvas { transform: rotate(180deg); }
+  .mc-screen.sabotage-wobble #world-canvas {
+    filter: blur(3.5px) hue-rotate(25deg) saturate(1.4);
+    animation: wobbleAnim 2.2s ease-in-out infinite;
+  }
+  @keyframes wobbleAnim {
+    0%, 100% { transform: scale(1.04) skewX(0deg); }
+    25% { transform: scale(1.07) skewX(2.2deg) rotate(0.9deg); }
+    50% { transform: scale(1.04) skewX(0deg); }
+    75% { transform: scale(1.07) skewX(-2.2deg) rotate(-0.9deg); }
+  }
+
+  .sabotage-vignette {
+    position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.25s;
+    background: radial-gradient(circle at center, transparent 48%, rgba(220, 38, 38, 0.44) 100%);
+    z-index: 6;
+  }
+  .sabotage-vignette.visible { opacity: 1; animation: vignettePulse 1.4s ease-in-out infinite; }
+  @keyframes vignettePulse { 0%, 100% { opacity: 0.72; } 50% { opacity: 1; } }
+
+  .mc-text {
+    font-family: ui-monospace, 'Cascadia Mono', 'Consolas', monospace;
+    text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.88);
+    letter-spacing: 0.02em; font-variant-numeric: tabular-nums;
+  }
+  .mc-panel {
+    background: rgba(20, 22, 29, 0.84);
+    border: 2px solid #0a0b0f;
+    box-shadow: inset 2px 2px 0 #3e4459, inset -2px -2px 0 #232633;
+  }
+  .mc-slot {
+    background: #1f222e;
+    border: 2px solid #0e1016; border-right-color: #3a3f54; border-bottom-color: #3a3f54;
+    display: flex; align-items: center; justify-content: center; position: relative;
+  }
+
+  /* Crosshair & Vanilla Bottom */
+  .mc-crosshair {
+    position: absolute; top: 50%; left: 50%; width: 24px; height: 24px;
+    transform: translate(-50%, -50%); pointer-events: none; z-index: 5;
+  }
+  .mc-crosshair::before, .mc-crosshair::after {
+    content: ''; position: absolute; background: rgba(255, 255, 255, 0.85); mix-blend-mode: difference;
+  }
+  .mc-crosshair::before { width: 20px; height: 2px; top: 11px; left: 2px; }
+  .mc-crosshair::after  { width: 2px; height: 20px; top: 2px; left: 11px; }
+
+  .mc-vanilla-bottom {
+    position: absolute; bottom: 0; left: 50%; transform: translateX(-50%);
+    width: 364px; display: flex; flex-direction: column; align-items: center;
+    gap: 4px; padding-bottom: 4px; z-index: 8; pointer-events: none;
+  }
+  .mc-status-bars { width: 364px; display: flex; justify-content: space-between; padding: 0 2px; }
+  .mc-hearts, .mc-hunger { display: flex; }
+  .mc-xp-bar { width: 364px; height: 10px; background: #121512; border: 2px solid #000; position: relative; }
+  .mc-xp-fill { width: 64%; height: 100%; background: linear-gradient(180deg, #80ff20 0%, #55c914 100%); }
+  .mc-xp-level {
+    position: absolute; top: -18px; left: 50%; transform: translateX(-50%);
+    color: #80ff20; font-size: 16px; font-weight: 800;
+    text-shadow: 2px 0 0 #000, -2px 0 0 #000, 0 2px 0 #000, 0 -2px 0 #000;
+  }
+  .mc-hotbar {
+    width: 364px; height: 44px; background: rgba(24, 24, 28, 0.84); border: 2px solid #0a0a0d;
+    display: grid; grid-template-columns: repeat(9, 1fr);
+    box-shadow: inset 2px 2px 0 #3f3f4a, inset -2px -2px 0 #1b1b22;
+  }
+  .mc-hotbar-slot { border-right: 2px solid #18181f; display: flex; align-items: center; justify-content: center; position: relative; }
+  .mc-hotbar-slot.selected { outline: 3px solid #e5e7eb; outline-offset: -1px; background: rgba(255,255,255,0.12); z-index: 2; }
+  .slot-count { position: absolute; right: 3px; bottom: 1px; font-size: 13px; font-weight: 800; color: #fff; }
+
+  .vanilla-potions { position: absolute; top: 4px; right: 4px; display: none; gap: 4px; z-index: 12; }
+  .vanilla-potions.visible { display: flex; }
+  .vanilla-potion-box {
+    width: 48px; height: 48px; background: rgba(34, 34, 42, 0.9);
+    border: 2px solid #991b1b; box-shadow: inset 2px 2px 0 #dc2626, inset -2px -2px 0 #450a0a;
+    display: flex; align-items: center; justify-content: center; position: relative;
+  }
+  .vanilla-potion-tag {
+    position: absolute; bottom: -18px; right: 0; white-space: nowrap; font-size: 11px;
+    background: rgba(0,0,0,0.78); color: #fca5a5; padding: 1px 5px; border: 1px solid #7f1d1d;
+  }
+
+  /* ═══════════════════════════════════════════════════════════
+     1. HUD IN-GAME OVERLAY (x=8, y=8 mc-px => 16px, 16px; w=170 mc-px => 340px)
+     ═══════════════════════════════════════════════════════════ */
+  .bingo-hud-wrap {
+    position: absolute; top: 16px; left: 16px; width: 340px;
+    display: flex; flex-direction: column; gap: 8px; z-index: 15;
+  }
+  .bingo-hud { width: 340px; position: relative; overflow: hidden; }
+  .bingo-hud.critical { animation: hudCriticalBorder 0.55s ease-in-out infinite; }
+  @keyframes hudCriticalBorder {
+    0%, 100% { border-color: #ff3b3b; box-shadow: inset 2px 2px 0 #ff5555, inset -2px -2px 0 #991b1b, 0 0 18px rgba(255,59,59,0.45); }
+    50% { border-color: #5c1010; box-shadow: inset 2px 2px 0 #7f1d1d, inset -2px -2px 0 #3b0a0a, 0 0 4px rgba(255,59,59,0.12); }
+  }
+
+  .hud-gold-strip { height: 4px; background: #eab308; width: 100%; }
+  .bingo-hud.critical .hud-gold-strip { background: #ff3b3b; }
+
+  .hud-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 12px 5px; background: rgba(10, 11, 15, 0.5); border-bottom: 2px solid #2b3042;
+  }
+  .hud-title { font-size: 15px; font-weight: 900; color: #ffd700; letter-spacing: 0.05em; }
+  .hud-round-meta { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #cbd5e1; }
+  .key-cap {
+    display: inline-block; background: #2b3145; border: 2px solid #0c0d12;
+    box-shadow: inset 1px 1px 0 #525c7d; color: #ffd700; font-size: 11px; font-weight: 800; padding: 0 5px; line-height: 16px;
+  }
+
+  .hud-target { display: flex; align-items: center; gap: 10px; padding: 8px 12px 6px; }
+  .hud-item-slot { width: 60px; height: 60px; flex-shrink: 0; }
+  .hud-item-slot canvas { width: 44px; height: 44px; image-rendering: pixelated; }
+  .hud-target-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .hud-micro-row { display: flex; align-items: center; gap: 6px; }
+  .hud-micro-label { font-size: 10px; font-weight: 800; color: #9ca3af; letter-spacing: 0.07em; }
+  .type-pill {
+    font-size: 10px; font-weight: 900; padding: 0 5px;
+    background: #1e3a5f; border: 1px solid #38bdf8; color: #bae6fd;
+  }
+  .hud-item-name {
+    font-size: 15px; font-weight: 800; color: #ffffff; line-height: 1.2;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .hud-status-pill {
+    align-self: flex-start; font-size: 10px; font-weight: 800; padding: 1px 6px;
+    border: 1px solid #166534; background: rgba(21,128,61,0.28); color: #55ff55; margin-top: 2px;
+  }
+  .hud-status-pill.warn { border-color: #a16207; background: rgba(202,138,4,0.25); color: #ffaa00; }
+  .hud-status-pill.critical {
+    border-color: #dc2626; background: rgba(220,38,38,0.35); color: #ff5555;
+    animation: textBlink 0.55s steps(2, start) infinite;
+  }
+  @keyframes textBlink { 0% { opacity: 1; } 50% { opacity: 0.35; } 100% { opacity: 1; } }
+
+  /* NEW: Shared Malus at stake strip inside HUD */
+  .hud-round-malus {
+    margin: 0 12px 8px; padding: 5px 8px;
+    background: rgba(58, 14, 22, 0.72); border: 2px solid #7f1d1d;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .hud-round-malus-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .hud-round-malus-left canvas { width: 22px; height: 22px; flex-shrink: 0; image-rendering: pixelated; }
+  .hud-round-malus-text { min-width: 0; }
+  .hud-round-malus-kicker { font-size: 9px; font-weight: 800; color: #fca5a5; letter-spacing: 0.06em; }
+  .hud-round-malus-name {
+    font-size: 12px; font-weight: 900; color: #ff6b6b;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .hud-round-malus-dur {
+    font-size: 11px; font-weight: 900; color: #ffd700;
+    background: rgba(0,0,0,0.5); border: 1px solid #991b1b; padding: 1px 6px; flex-shrink: 0;
+  }
+
+  /* Timer & Progress */
+  .hud-timer-section { padding: 0 12px 9px; display: flex; flex-direction: column; gap: 4px; }
+  .hud-timer-row { display: flex; align-items: center; justify-content: space-between; }
+  .hud-timer-label { font-size: 11px; color: #9ca3af; }
+  .hud-timer-value { font-size: 16px; font-weight: 900; color: #55ff55; }
+  .hud-timer-value.warn { color: #ffaa00; }
+  .hud-timer-value.critical { color: #ff5555; animation: textBlink 0.55s steps(2, start) infinite; }
+
+  .hud-progress-track { width: 100%; height: 14px; background: #0e1016; border: 2px solid #2f3447; overflow: hidden; }
+  .hud-progress-fill { height: 100%; width: 68%; background: #55ff55; position: relative; transition: width 0.25s linear; }
+  .hud-progress-fill::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: rgba(255,255,255,0.32); }
+  .hud-progress-fill.warn { background: #ffaa00; }
+  .hud-progress-fill.critical {
+    background: repeating-linear-gradient(-45deg, #ff3b3b 0px, #ff3b3b 8px, #b91c1c 8px, #b91c1c 16px);
+    background-size: 22.6px 100%; animation: stripeMove 0.6s linear infinite, barFlash 0.55s ease-in-out infinite;
+  }
+  @keyframes stripeMove { from { background-position: 0 0; } to { background-position: 22.6px 0; } }
+  @keyframes barFlash { 0%, 100% { filter: brightness(1.15); } 50% { filter: brightness(0.75); } }
+
+  /* Scoreboard */
+  .hud-scores {
+    border-top: 2px solid #2b3042; padding: 7px 12px 9px;
+    display: flex; flex-direction: column; gap: 4px; background: rgba(10, 11, 15, 0.34);
+  }
+  .hud-scores-head { display: flex; justify-content: space-between; font-size: 10px; color: #9ca3af; font-weight: 800; }
+  .hud-score-goal { color: #eab308; }
+  .score-row { display: flex; align-items: center; justify-content: space-between; font-size: 12px; padding: 2px 5px; height: 21px; }
+  .score-row.is-me { background: rgba(255,215,0,0.16); border-left: 3px solid #ffd700; }
+  .score-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .rank-tag { font-weight: 900; width: 22px; }
+  .rank-1 { color: #ffd700; } .rank-2 { color: #cbd5e1; } .rank-3 { color: #cd7f32; } .rank-other { color: #6b7280; }
+  .score-name { color: #f3f4f6; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .score-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .score-pips { display: flex; gap: 2px; }
+  .pip { width: 6px; height: 8px; background: #232736; border: 1px solid #0c0e14; }
+  .pip.filled { background: #55ff55; border-color: #166534; }
+  .pip.filled.gold { background: #ffd700; border-color: #854d0e; }
+  .score-num { font-weight: 800; color: #55ff55; font-size: 12px; min-width: 28px; text-align: right; }
+
+  .hud-active-malus {
+    width: 340px; background: rgba(45, 11, 17, 0.92); border: 2px solid #ff3b3b;
+    box-shadow: inset 2px 2px 0 #7f1d1d, inset -2px -2px 0 #3b070e; display: none; flex-direction: column;
+  }
+  .hud-active-malus.visible { display: flex; }
+  .hud-active-malus-inner { display: flex; align-items: center; justify-content: space-between; padding: 5px 10px; gap: 8px; }
+  .hud-active-malus-left { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 800; color: #fca5a5; }
+  .hud-active-malus-time { font-size: 12px; font-weight: 900; color: #ff5555; background: rgba(0,0,0,0.45); padding: 1px 6px; border: 1px solid #7f1d1d; }
+  .hud-active-malus-bar { height: 4px; background: #2e0910; }
+  .hud-active-malus-fill { height: 100%; background: #ff3b3b; width: 72%; transition: width 0.25s linear; }
+
+  /* ═══════════════════════════════════════════════════════════
+     2. SYNCHRONIZED MULTIPLAYER WHEEL OVERLAY (320x168 mc-px => 640x336px)
+     ═══════════════════════════════════════════════════════════ */
+  .wheel-backdrop {
+    position: absolute; inset: 0; background: rgba(8, 10, 15, 0.56);
+    z-index: 35; display: none; align-items: center; justify-content: center;
+  }
+  .wheel-backdrop.visible { display: flex; }
+
+  .wheel-modal {
+    width: 680px; /* 340 mc-px */
+    background: rgba(18, 20, 28, 0.96);
+    border: 2px solid #0a0b0f;
+    box-shadow: inset 2px 2px 0 #4d5573, inset -2px -2px 0 #212533, 0 24px 64px rgba(0,0,0,0.88);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+
+  .wheel-header {
+    padding: 10px 16px; background: rgba(10, 11, 15, 0.85);
+    border-top: 4px solid #eab308; border-bottom: 2px solid #30364a;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .wheel-header-title { font-size: 17px; font-weight: 900; color: #ffd700; letter-spacing: 0.05em; }
+  .wheel-sync-badge {
+    font-size: 11px; font-weight: 800; color: #93c5fd;
+    background: rgba(30, 58, 138, 0.4); border: 1px solid #3b82f6; padding: 2px 8px;
+  }
+
+  .wheel-body { padding: 14px 18px 16px; display: flex; flex-direction: column; gap: 14px; }
+
+  .reel-section { display: flex; flex-direction: column; gap: 6px; }
+  .reel-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 900; }
+  .reel-head.defi { color: #55ff55; }
+  .reel-head.malus { color: #ff5555; }
+  .reel-status { font-size: 11px; color: #9ca3af; font-weight: 700; }
+
+  .reel-viewport {
+    width: 644px; height: 92px; position: relative; overflow: hidden;
+    background: #0d0f15; border: 2px solid #06070a;
+    box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.85);
+  }
+  .reel-viewport.defi { border-color: #166534; }
+  .reel-viewport.malus { border-color: #991b1b; }
+
+  /* Center pointer needle */
+  .reel-pointer {
+    position: absolute; top: 0; bottom: 0; left: 50%; transform: translateX(-50%);
+    width: 4px; background: #ffd700; z-index: 10; pointer-events: none;
+    box-shadow: 0 0 12px rgba(255, 215, 0, 0.9);
+  }
+  .reel-pointer::before {
+    content: '▼'; position: absolute; top: -3px; left: 50%; transform: translateX(-50%);
+    color: #ffd700; font-size: 14px; text-shadow: 0 2px 4px #000;
+  }
+  .reel-pointer::after {
+    content: '▲'; position: absolute; bottom: -3px; left: 50%; transform: translateX(-50%);
+    color: #ffd700; font-size: 14px; text-shadow: 0 2px 4px #000;
+  }
+
+  /* Side fade gradients */
+  .reel-fade-left, .reel-fade-right {
+    position: absolute; top: 0; bottom: 0; width: 96px; z-index: 6; pointer-events: none;
+  }
+  .reel-fade-left  { left: 0;  background: linear-gradient(90deg, rgba(13,15,21,0.96), transparent); }
+  .reel-fade-right { right: 0; background: linear-gradient(270deg, rgba(13,15,21,0.96), transparent); }
+
+  .reel-track {
+    position: absolute; top: 6px; left: 0; display: flex; gap: 8px;
+    will-change: transform;
+  }
+
+  .reel-card {
+    width: 112px; height: 80px; flex-shrink: 0;
+    background: #1b1f2b; border: 2px solid #2f364a;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 4px 5px; gap: 4px; text-align: center; position: relative;
+  }
+  .reel-card.malus-card { background: #26141a; border-color: #5c1d28; }
+  .reel-card.custom-card { border-color: #a855f7; }
+  .reel-card.winner {
+    border-color: #ffd700 !important;
+    background: rgba(234, 179, 8, 0.22) !important;
+    box-shadow: inset 0 0 14px rgba(255, 215, 0, 0.5);
+  }
+  .reel-card canvas { width: 34px; height: 34px; image-rendering: pixelated; }
+  .reel-card-name {
+    font-size: 10px; font-weight: 800; color: #f3f4f6; line-height: 1.15;
+    max-width: 102px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .reel-card-tag {
+    position: absolute; top: 2px; right: 3px; font-size: 9px; font-weight: 900; color: #ffd700;
+  }
+
+  .wheel-footer {
+    padding: 10px 18px; background: rgba(10, 11, 15, 0.78); border-top: 2px solid #2b3042;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .wheel-result-summary { font-size: 13px; color: #e5e7eb; font-weight: 700; }
+  .wheel-result-summary strong.g { color: #55ff55; }
+  .wheel-result-summary strong.r { color: #ff5555; }
+
+  /* ═══════════════════════════════════════════════════════════
+     3. MALUS ALERT BANNER (Top-Center: y=14 mc-px)
+     ═══════════════════════════════════════════════════════════ */
+  .malus-banner {
+    position: absolute; top: 28px; left: 50%; transform: translateX(-50%) translateY(-140px);
+    width: 496px; min-height: 86px; background: rgba(38, 11, 16, 0.94);
+    border: 2px solid #120407;
+    box-shadow: inset 0 2px 0 #ff3b3b, inset 0 -2px 0 #991b1b, inset 6px 0 0 #ff3b3b, inset -6px 0 0 #ff3b3b, 0 10px 30px rgba(0,0,0,0.65);
+    z-index: 25; display: flex; flex-direction: column; justify-content: space-between;
+    opacity: 0; pointer-events: none; transition: transform 0.28s cubic-bezier(0.22,1,0.36,1), opacity 0.25s;
+  }
+  .malus-banner.visible { transform: translateX(-50%) translateY(0); opacity: 1; }
+  .malus-banner.positive {
+    background: rgba(14, 38, 22, 0.94);
+    box-shadow: inset 0 2px 0 #55ff55, inset 0 -2px 0 #15803d, inset 6px 0 0 #55ff55, inset -6px 0 0 #55ff55, 0 10px 30px rgba(0,0,0,0.65);
+  }
+  .malus-banner-body { display: flex; align-items: center; gap: 14px; padding: 11px 18px 9px; }
+  .malus-banner-icon {
+    width: 50px; height: 50px; background: rgba(15, 6, 9, 0.85); border: 2px solid #ff3b3b;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .malus-banner.positive .malus-banner-icon { border-color: #55ff55; }
+  .malus-banner-icon canvas { width: 36px; height: 36px; image-rendering: pixelated; }
+  .malus-banner-text { flex: 1; min-width: 0; }
+  .malus-banner-kicker { font-size: 12px; font-weight: 900; color: #ff5555; letter-spacing: 0.06em; }
+  .malus-banner.positive .malus-banner-kicker { color: #55ff55; }
+  .malus-banner-title { font-size: 17px; font-weight: 900; color: #fff; margin-top: 2px; }
+  .malus-banner-desc { font-size: 12px; color: #d1d5db; margin-top: 2px; }
+  .malus-banner-badge {
+    font-size: 15px; font-weight: 900; color: #ffd700; background: rgba(0,0,0,0.55);
+    border: 2px solid #7f1d1d; padding: 4px 10px; flex-shrink: 0;
+  }
+  .malus-banner.positive .malus-banner-badge { border-color: #166534; color: #55ff55; }
+  .malus-banner-progress { height: 6px; background: rgba(0,0,0,0.6); margin: 0 6px 2px; }
+  .malus-banner-progress-fill { height: 100%; width: 100%; background: #ff3b3b; transition: width 0.25s linear; }
+  .malus-banner.positive .malus-banner-progress-fill { background: #55ff55; }
+
+  .actionbar-sabotage {
+    position: absolute; bottom: 112px; left: 50%; transform: translateX(-50%);
+    background: rgba(38, 10, 16, 0.88); border: 2px solid #ff3b3b; color: #ff5555;
+    font-size: 14px; font-weight: 900; padding: 4px 14px; z-index: 16; display: none;
+  }
+  .actionbar-sabotage.visible { display: block; animation: textBlink 0.9s ease-in-out infinite; }
+
+  /* ═══════════════════════════════════════════════════════════
+     4. MENU GUI SCREEN [B] — 380x240 mc-px => 760x480px (3 Tabs + Admin Editor)
+     ═══════════════════════════════════════════════════════════ */
+  .gui-backdrop {
+    position: absolute; inset: 0;
+    background: linear-gradient(180deg, rgba(16,16,16,0.78) 0%, rgba(16,16,16,0.86) 100%);
+    z-index: 40; display: none; align-items: center; justify-content: center;
+  }
+  .gui-backdrop.visible { display: flex; }
+
+  .gui-window {
+    width: 760px; height: 480px; /* 380 x 240 mc-px */
+    background: rgba(24, 26, 34, 0.97); border: 2px solid #0a0b0f;
+    box-shadow: inset 2px 2px 0 #474e68, inset -2px -2px 0 #222634, 0 24px 60px rgba(0,0,0,0.88);
+    display: flex; flex-direction: column; position: relative;
+  }
+
+  .gui-topbar {
+    height: 50px; background: rgba(12, 13, 18, 0.78);
+    border-bottom: 2px solid #30364a; border-top: 4px solid #eab308;
+    padding: 0 14px; display: flex; align-items: center; justify-content: space-between;
+  }
+  .gui-topbar-left { display: flex; align-items: center; gap: 10px; }
+  .gui-title { font-size: 17px; font-weight: 900; color: #ffd700; }
+
+  /* Tabs inside GUI */
+  .gui-tabs { display: flex; gap: 4px; margin-left: 8px; }
+  .gui-tab {
+    background: #1d2130; border: 2px solid #0c0d12; box-shadow: inset 1px 1px 0 #3d445c;
+    color: #9ca3af; font-family: inherit; font-size: 12px; font-weight: 800;
+    padding: 5px 11px; cursor: pointer;
+  }
+  .gui-tab:hover { color: #fff; background: #292f42; }
+  .gui-tab.active {
+    background: #eab308; color: #11131a; border-color: #713f12;
+    box-shadow: inset 1px 1px 0 #fef08a; text-shadow: none;
+  }
+
+  .gui-topbar-right { display: flex; align-items: center; gap: 8px; }
+  .gui-spin-btn {
+    background: #92400e; border: 2px solid #0a0b0f; box-shadow: inset 2px 2px 0 #f59e0b, inset -2px -2px 0 #451a03;
+    color: #fef3c7; font-family: inherit; font-size: 11px; font-weight: 900; padding: 4px 10px; cursor: pointer;
+  }
+  .gui-spin-btn:hover { background: #b45309; }
+  .gui-close-btn {
+    width: 28px; height: 28px; background: #33384a; border: 2px solid #0a0b0f;
+    box-shadow: inset 2px 2px 0 #5b6380, inset -2px -2px 0 #202432;
+    color: #f3f4f6; font-weight: 900; font-size: 14px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .gui-close-btn:hover { background: #7f1d1d; }
+
+  .gui-tab-panel { display: none; flex: 1; padding: 10px 14px 8px; gap: 12px; overflow: hidden; }
+  .gui-tab-panel.active { display: flex; }
+
+  .gui-col-left  { width: 422px; display: flex; flex-direction: column; gap: 10px; }
+  .gui-col-right { flex: 1; display: flex; flex-direction: column; gap: 10px; }
+
+  .gui-box {
+    background: rgba(15, 17, 23, 0.8); border: 2px solid #0c0d12;
+    box-shadow: inset 2px 2px 0 #262b3b, inset -2px -2px 0 #191c26;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .gui-box-head {
+    padding: 5px 10px; background: rgba(30, 34, 46, 0.78); border-bottom: 2px solid #262b3b;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; font-weight: 800; color: #e2e8f0; letter-spacing: 0.05em; flex-shrink: 0;
+  }
+  .gui-box-head .sub { color: #9ca3af; font-weight: 600; font-size: 10px; }
+
+  /* Tab 1: Overview */
+  .history-box { height: 184px; }
+  .history-grid {
+    flex: 1; padding: 8px 12px; display: grid;
+    grid-template-columns: repeat(5, 58px); grid-template-rows: repeat(2, 58px);
+    gap: 10px 20px; align-content: center; justify-content: center;
+  }
+  .history-slot { width: 58px; height: 58px; cursor: pointer; }
+  .history-slot:hover { outline: 2px solid #ffd700; background: #2b3042; }
+  .history-slot canvas { width: 36px; height: 36px; image-rendering: pixelated; }
+  .history-slot.current { border-color: #eab308; background: rgba(234,179,8,0.16); animation: slotPulse 1.4s ease-in-out infinite; }
+  @keyframes slotPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(234,179,8,0.45); } 50% { box-shadow: 0 0 12px 2px rgba(234,179,8,0.65); } }
+  .history-slot.empty { opacity: 0.4; cursor: default; }
+  .history-slot.empty:hover { outline: none; background: #1f222e; }
+  .slot-round-num { position: absolute; top: 2px; left: 4px; font-size: 10px; font-weight: 800; color: #9ca3af; }
+  .slot-badge {
+    position: absolute; bottom: 2px; right: 2px; width: 16px; height: 16px;
+    font-size: 11px; font-weight: 900; display: flex; align-items: center; justify-content: center; border: 1px solid #000;
+  }
+  .slot-badge.found { background: #15803d; color: #dcfce7; }
+  .slot-badge.failed { background: #991b1b; color: #fee2e2; }
+  .slot-badge.active { background: #ca8a04; color: #fef9c3; }
+
+  .players-box { flex: 1; }
+  .players-list { padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; overflow-y: auto; }
+  .player-status-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 3px 6px; background: rgba(25,28,38,0.75); border: 1px solid #252a38; font-size: 12px; height: 26px;
+  }
+  .player-status-row.is-me { border-color: #a16207; background: rgba(234,179,8,0.12); }
+  .player-head { width: 16px; height: 16px; border: 1px solid #000; image-rendering: pixelated; }
+  .player-left { display: flex; align-items: center; gap: 7px; min-width: 118px; }
+  .player-status-pill { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 2px; }
+  .st-ok { color: #86efac; background: rgba(21,128,61,0.25); border: 1px solid #166534; }
+  .st-malus { color: #fca5a5; background: rgba(185,28,28,0.35); border: 1px solid #dc2626; }
+  .st-dead { color: #f87171; background: rgba(69,10,10,0.65); border: 1px solid #991b1b; }
+  .player-score-col { font-weight: 900; color: #ffd700; min-width: 34px; text-align: right; }
+
+  .malus-catalog-box { flex: 1; }
+  .malus-list { padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; flex: 1; }
+  .malus-item {
+    display: flex; align-items: center; gap: 8px; padding: 5px 7px;
+    background: rgba(28, 22, 30, 0.88); border: 2px solid #262133; cursor: pointer; min-height: 54px;
+  }
+  .malus-item:hover { border-color: #ff5555; background: rgba(56, 20, 28, 0.88); }
+  .malus-item-slot { width: 38px; height: 38px; flex-shrink: 0; }
+  .malus-item-slot canvas { width: 26px; height: 26px; image-rendering: pixelated; }
+  .malus-item-info { flex: 1; min-width: 0; }
+  .malus-item-name { font-size: 12px; font-weight: 800; color: #fca5a5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .malus-item-sub { font-size: 10px; color: #9ca3af; line-height: 1.25; margin-top: 2px; }
+  .malus-dur-badge { font-size: 10px; font-weight: 900; color: #ffd700; background: #14161d; border: 1px solid #474e68; padding: 2px 5px; flex-shrink: 0; }
+
+  /* Tabs 2 & 3: Extensible Admin Pool & Creator */
+  .pool-list-col { flex: 1; display: flex; flex-direction: column; }
+  .editor-form-col { width: 274px; display: flex; flex-direction: column; }
+
+  .pool-scroll {
+    flex: 1; overflow-y: auto; padding: 6px 8px; display: flex; flex-direction: column; gap: 5px;
+  }
+  .pool-row {
+    display: flex; align-items: center; gap: 8px; padding: 5px 7px;
+    background: rgba(24, 28, 38, 0.85); border: 2px solid #262c3d; font-size: 11px;
+  }
+  .pool-row.disabled { opacity: 0.45; }
+  .pool-row.custom { border-left: 4px solid #a855f7; }
+  .pool-row-icon { width: 32px; height: 32px; flex-shrink: 0; }
+  .pool-row-icon canvas { width: 24px; height: 24px; image-rendering: pixelated; }
+  .pool-row-info { flex: 1; min-width: 0; }
+  .pool-row-title { font-weight: 800; color: #fff; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pool-row-meta { font-size: 10px; color: #9ca3af; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pool-toggle-btn {
+    padding: 3px 7px; font-family: inherit; font-size: 10px; font-weight: 900; cursor: pointer;
+    border: 1px solid #166534; background: rgba(21,128,61,0.3); color: #86efac;
+  }
+  .pool-toggle-btn.off { border-color: #7f1d1d; background: rgba(127,29,29,0.35); color: #fca5a5; }
+  .pool-del-btn {
+    padding: 3px 6px; font-family: inherit; font-size: 10px; font-weight: 900; cursor: pointer;
+    border: 1px solid #7f1d1d; background: #2d1217; color: #f87171;
+  }
+
+  .mc-form { padding: 10px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+  .mc-field { display: flex; flex-direction: column; gap: 3px; }
+  .mc-field label { font-size: 10px; font-weight: 800; color: #cbd5e1; text-transform: uppercase; letter-spacing: 0.05em; }
+  .mc-input, .mc-select {
+    background: #0b0d12; color: #f9fafb; border: 2px solid #374151;
+    padding: 6px 8px; font-family: inherit; font-size: 12px; outline: none;
+  }
+  .mc-input:focus, .mc-select:focus { border-color: #eab308; }
+  .mc-row-2 { display: grid; grid-template-columns: 1fr 78px; gap: 6px; }
+  .mc-submit-btn {
+    margin-top: auto; background: #15803d; color: #fff; border: 2px solid #052e16;
+    box-shadow: inset 2px 2px 0 #4ade80, inset -2px -2px 0 #14532d;
+    padding: 8px; font-family: inherit; font-size: 12px; font-weight: 900; cursor: pointer;
+  }
+  .mc-submit-btn:hover { background: #16a34a; }
+  .mc-submit-btn.crimson {
+    background: #991b1b; border-color: #450a0a;
+    box-shadow: inset 2px 2px 0 #f87171, inset -2px -2px 0 #7f1d1d;
+  }
+  .mc-submit-btn.crimson:hover { background: #b91c1c; }
+  .form-hint { font-size: 10px; color: #9ca3af; line-height: 1.3; background: rgba(0,0,0,0.35); padding: 5px 7px; border: 1px solid #262b3b; }
+  .form-hint code { color: #93c5fd; }
+
+  .gui-footer {
+    height: 36px; background: rgba(12, 13, 18, 0.78); border-top: 2px solid #2b3042;
+    padding: 0 14px; display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; color: #9ca3af;
+  }
+  .gui-footer strong { color: #ffd700; }
+
+  /* Minecraft Tooltip */
+  .mc-tooltip {
+    position: absolute; pointer-events: none; z-index: 100; display: none;
+    background: rgba(16, 0, 16, 0.96); border: 2px solid #100010;
+    box-shadow: inset 0 0 0 2px #5000ff, 0 6px 20px rgba(0, 0, 0, 0.75);
+    padding: 7px 10px; max-width: 280px;
+  }
+  .mc-tooltip.visible { display: block; }
+  .mc-tooltip-title { font-size: 13px; font-weight: 800; color: #ffd700; margin-bottom: 3px; }
+  .mc-tooltip-line { font-size: 11px; color: #d1d5db; line-height: 1.35; }
+  .mc-tooltip-line.green { color: #55ff55; }
+  .mc-tooltip-line.red { color: #ff5555; }
+  .mc-tooltip-line.muted { color: #9ca3af; font-size: 10px; margin-top: 3px; }
+
+  /* Blueprint Overlay */
+  .blueprint-layer { position: absolute; inset: 0; z-index: 60; pointer-events: none; display: none; }
+  .blueprint-layer.visible { display: block; }
+  .bp-box { position: absolute; border: 2px dashed #38bdf8; background: rgba(56,189,248,0.08); }
+  .bp-label { position: absolute; background: #0284c7; color: #fff; font-size: 11px; font-weight: 800; padding: 2px 6px; white-space: nowrap; }
+
+  /* Specs Grid */
+  .specs-grid {
+    width: 100%; max-width: 1280px; display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(295px, 1fr)); gap: 10px;
+  }
+  .spec-card { background: #161922; border: 1px solid #2b3040; border-radius: 8px; padding: 12px 14px; }
+  .spec-card h2 {
+    font-size: 12px; font-weight: 800; color: #ffd700; text-transform: uppercase;
+    letter-spacing: 0.05em; margin-bottom: 8px; border-bottom: 1px solid #262b3a; padding-bottom: 5px;
+  }
+  .spec-list { list-style: none; display: flex; flex-direction: column; gap: 5px; font-size: 11px; color: #cbd5e1; }
+  .spec-list li { display: flex; justify-content: space-between; gap: 8px; }
+  .spec-list code { color: #93c5fd; background: #0f1118; padding: 1px 5px; border-radius: 3px; }
+</style>
+</head>
+<body>
+
+  <!-- ─── Interactive Control Bar ─── -->
+  <header class="toolbar">
+    <div class="toolbar-top">
+      <div class="brand">
+        <span class="brand-badge">FORGE 1.16.5 • MULTI</span>
+        <div>
+          <h1>BingoMalus — Roue Serveur Synchronisée, HUD &amp; Éditeur Défis / Malus</h1>
+          <small>L'admin lance la roue → tout le serveur voit tourner le même Défi + le même Malus • Touche <strong>B</strong> = Menu &amp; Éditeur OP</small>
+        </div>
+      </div>
+
+      <div class="controls-row">
+        <div class="control-group">
+          <span class="control-group-label">Action Admin</span>
+          <button class="btn wheel-btn" id="btn-spin-wheel">🎰 Lancer la Roue (Serveur)</button>
+        </div>
+        <div class="control-group">
+          <span class="control-group-label">Vue</span>
+          <button class="btn active" id="btn-view-hud">HUD</button>
+          <button class="btn" id="btn-view-gui">Menu [B]</button>
+          <button class="btn" id="btn-view-defis">+ Défis</button>
+          <button class="btn" id="btn-view-malus">+ Malus</button>
+          <button class="btn" id="btn-blueprint">Cotes</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="controls-row">
+      <div class="control-group">
+        <span class="control-group-label">Timer</span>
+        <button class="btn active" id="btn-timer-normal">Normal (01:42)</button>
+        <button class="btn" id="btn-timer-warn">Attention (00:48)</button>
+        <button class="btn danger" id="btn-timer-crit">Critique (&lt;30s)</button>
+        <button class="btn" id="btn-timer-run">▶ Chrono Live</button>
+      </div>
+
+      <div class="control-group">
+        <span class="control-group-label">Tester Malus</span>
+        <select class="btn" id="select-malus">
+          <option value="none">— Aucun malus subi —</option>
+          <option value="potion">1. Potions lourdes (45s)</option>
+          <option value="invert">2a. Sabotage : Inversion G/D (20s)</option>
+          <option value="wobble">2b. Sabotage : Écran Flou (20s)</option>
+          <option value="flip">2c. Sabotage : Écran Retourné (20s)</option>
+          <option value="drop">3. Perte d'inventaire (Inst.)</option>
+          <option value="ambush">4. Embuscade : Creeper chargé</option>
+          <option value="trap">5. Piège : Enclume / Toiles</option>
+          <option value="command">6. Custom : Commande Serveur</option>
+        </select>
+        <button class="btn danger" id="btn-trigger-malus">⚡ Subir Malus</button>
+      </div>
+
+      <div class="control-group">
+        <button class="btn success" id="btn-found-item">✓ Réussir Défi (+1 pt)</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ─── Minecraft 16:9 Screen Simulation ─── -->
+  <main class="stage-wrap">
+    <div class="mc-viewport-outer" id="viewport-outer">
+      <div class="mc-screen" id="mc-screen">
+        <canvas id="world-canvas" width="320" height="180"></canvas>
+        <div class="sabotage-vignette" id="sabotage-vignette"></div>
+        <div class="mc-crosshair"></div>
+
+        <!-- Vanilla Top-Right Potion Box -->
+        <div class="vanilla-potions" id="vanilla-potions">
+          <div class="vanilla-potion-box">
+            <canvas id="vanilla-potion-icon" width="16" height="16" style="width:32px;height:32px;"></canvas>
+            <span class="vanilla-potion-tag mc-text">Lenteur II (0:42) — Vanilla Top-Right</span>
+          </div>
+        </div>
+
+        <!-- ═══ 1. HUD IN-GAME OVERLAY (x=8, y=8 mc-px, w=170 mc-px) ═══ -->
+        <section class="bingo-hud-wrap" id="bingo-hud-wrap">
+          <div class="bingo-hud mc-panel" id="bingo-hud">
+            <div class="hud-gold-strip"></div>
+
+            <div class="hud-header">
+              <span class="hud-title mc-text">★ BINGO MALUS</span>
+              <span class="hud-round-meta mc-text">
+                <span id="hud-round-label">Manche #4</span>
+                <span class="key-cap">B</span>
+              </span>
+            </div>
+
+            <!-- Shared Challenge Target -->
+            <div class="hud-target">
+              <div class="hud-item-slot mc-slot">
+                <canvas id="hud-target-canvas" width="16" height="16"></canvas>
+              </div>
+              <div class="hud-target-info">
+                <div class="hud-micro-row">
+                  <span class="hud-micro-label mc-text">DÉFI COMMUN</span>
+                  <span class="type-pill mc-text" id="hud-defi-type">ITEM</span>
+                </div>
+                <span class="hud-item-name mc-text" id="hud-item-name">Lanterne des âmes</span>
+                <span class="hud-status-pill mc-text" id="hud-status-pill">● EN COURS</span>
+              </div>
+            </div>
+
+            <!-- NEW: Shared Round Malus at Stake -->
+            <div class="hud-round-malus">
+              <div class="hud-round-malus-left">
+                <canvas id="hud-round-malus-icon" width="16" height="16"></canvas>
+                <div class="hud-round-malus-text">
+                  <div class="hud-round-malus-kicker mc-text">⚠ MALUS DE LA MANCHE</div>
+                  <div class="hud-round-malus-name mc-text" id="hud-round-malus-name">Inversion G/D</div>
+                </div>
+              </div>
+              <span class="hud-round-malus-dur mc-text" id="hud-round-malus-dur">20s</span>
+            </div>
+
+            <!-- Timer & Progress Bar -->
+            <div class="hud-timer-section">
+              <div class="hud-timer-row">
+                <span class="hud-timer-label mc-text">⏱ TEMPS RESTANT</span>
+                <span class="hud-timer-value mc-text" id="hud-timer-value">01:42</span>
+              </div>
+              <div class="hud-progress-track">
+                <div class="hud-progress-fill" id="hud-progress-fill"></div>
+              </div>
+            </div>
+
+            <!-- Live Scoreboard -->
+            <div class="hud-scores">
+              <div class="hud-scores-head mc-text">
+                <span>CLASSEMENT SERVEUR</span>
+                <span class="hud-score-goal" id="hud-goal-label">Objectif : 5 pts</span>
+              </div>
+              <div id="hud-scoreboard-rows"></div>
+            </div>
+          </div>
+
+          <!-- Compact Active Malus Chip -->
+          <div class="hud-active-malus" id="hud-active-malus">
+            <div class="hud-active-malus-inner">
+              <div class="hud-active-malus-left mc-text">
+                <span>⚠</span>
+                <span id="chip-malus-name">Inversion G/D</span>
+              </div>
+              <span class="hud-active-malus-time mc-text" id="chip-malus-time">18s</span>
+            </div>
+            <div class="hud-active-malus-bar">
+              <div class="hud-active-malus-fill" id="chip-malus-fill"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ═══ 2. SYNCHRONIZED MULTIPLAYER WHEEL OVERLAY ═══ -->
+        <div class="wheel-backdrop" id="wheel-backdrop">
+          <div class="wheel-modal">
+            <div class="wheel-header">
+              <span class="wheel-header-title mc-text" id="wheel-header-title">🎰 ROUE DU SERVEUR — MANCHE #5</span>
+              <span class="wheel-sync-badge mc-text">● SYNCHRONISÉE (4 JOUEURS)</span>
+            </div>
+
+            <div class="wheel-body">
+              <!-- Reel 1: DÉFI -->
+              <div class="reel-section">
+                <div class="reel-head defi mc-text">
+                  <span>🎯 ROUE 1 — DÉFI COMMUN POUR TOUS</span>
+                  <span class="reel-status" id="reel-defi-status">Rotation en cours...</span>
+                </div>
+                <div class="reel-viewport defi">
+                  <div class="reel-pointer"></div>
+                  <div class="reel-fade-left"></div>
+                  <div class="reel-fade-right"></div>
+                  <div class="reel-track" id="reel-track-defi"></div>
+                </div>
+              </div>
+
+              <!-- Reel 2: MALUS -->
+              <div class="reel-section">
+                <div class="reel-head malus mc-text">
+                  <span>☠ ROUE 2 — MALUS COMMUN EN JEU</span>
+                  <span class="reel-status" id="reel-malus-status">Rotation en cours...</span>
+                </div>
+                <div class="reel-viewport malus">
+                  <div class="reel-pointer"></div>
+                  <div class="reel-fade-left"></div>
+                  <div class="reel-fade-right"></div>
+                  <div class="reel-track" id="reel-track-malus"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="wheel-footer">
+              <div class="wheel-result-summary mc-text" id="wheel-result-summary">
+                Tirage synchronisé Serveur → Clients en cours...
+              </div>
+              <button class="btn active" id="btn-wheel-close" style="display:none;">▶ Lancer la manche</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ═══ 3. MALUS ALERT BANNER (Top-Center) ═══ -->
+        <aside class="malus-banner" id="malus-banner">
+          <div class="malus-banner-body">
+            <div class="malus-banner-icon">
+              <canvas id="banner-icon-canvas" width="16" height="16"></canvas>
+            </div>
+            <div class="malus-banner-text">
+              <div class="malus-banner-kicker mc-text" id="banner-kicker">⚠ MALUS DÉCLENCHÉ !</div>
+              <div class="malus-banner-title mc-text" id="banner-title">Sabotage : Inversion G/D</div>
+              <div class="malus-banner-desc mc-text" id="banner-desc">Vos déplacements gauche et droite sont inversés !</div>
+            </div>
+            <div class="malus-banner-badge mc-text" id="banner-badge">20s</div>
+          </div>
+          <div class="malus-banner-progress">
+            <div class="malus-banner-progress-fill" id="banner-progress-fill"></div>
+          </div>
+        </aside>
+
+        <div class="actionbar-sabotage mc-text" id="actionbar-sabotage">
+          ⇄ CONTRÔLES GAUCHE / DROITE INVERSÉS (20s)
+        </div>
+
+        <!-- Vanilla Bottom Hotbar -->
+        <div class="mc-vanilla-bottom">
+          <div class="mc-status-bars">
+            <div class="mc-hearts" id="mc-hearts"></div>
+            <div class="mc-hunger" id="mc-hunger"></div>
+          </div>
+          <div class="mc-xp-bar">
+            <div class="mc-xp-fill"></div>
+            <span class="mc-xp-level mc-text">14</span>
+          </div>
+          <div class="mc-hotbar" id="mc-hotbar"></div>
+        </div>
+
+        <!-- ═══ 4. MENU GUI SCREEN [B] (380x240 mc-px => 760x480px) ═══ -->
+        <div class="gui-backdrop" id="gui-backdrop">
+          <div class="gui-window">
+            <div class="gui-topbar">
+              <div class="gui-topbar-left">
+                <canvas id="gui-logo-icon" width="16" height="16" style="width:26px;height:26px;"></canvas>
+                <span class="gui-title mc-text">BINGO MALUS</span>
+                <div class="gui-tabs">
+                  <button class="gui-tab active mc-text" data-tab="overview">★ Partie</button>
+                  <button class="gui-tab mc-text" data-tab="defis">🎯 Défis (OP)</button>
+                  <button class="gui-tab mc-text" data-tab="malus">☠ Malus (OP)</button>
+                </div>
+              </div>
+              <div class="gui-topbar-right">
+                <button class="gui-spin-btn mc-text" id="gui-btn-spin">🎰 Lancer Roue</button>
+                <button class="gui-close-btn mc-text" id="gui-close-btn" title="Fermer [B / Échap]">✕</button>
+              </div>
+            </div>
+
+            <!-- TAB 1: PARTIE (Historique + Joueurs + Malus) -->
+            <div class="gui-tab-panel active" id="tab-overview">
+              <div class="gui-col-left">
+                <div class="gui-box history-box">
+                  <div class="gui-box-head mc-text">
+                    <span>HISTORIQUE DES MANCHES (DÉFI + MALUS)</span>
+                    <span class="sub" id="gui-history-summary">2 trouvés • 1 expiré</span>
+                  </div>
+                  <div class="history-grid" id="gui-history-grid"></div>
+                </div>
+
+                <div class="gui-box players-box">
+                  <div class="gui-box-head mc-text">
+                    <span>STATUT DES JOUEURS SUR LE SERVEUR</span>
+                    <span class="sub">Score / Objectif</span>
+                  </div>
+                  <div class="players-list" id="gui-players-list"></div>
+                </div>
+              </div>
+
+              <div class="gui-col-right">
+                <div class="gui-box malus-catalog-box">
+                  <div class="gui-box-head mc-text">
+                    <span>MALUS DANS LA ROUE</span>
+                    <span class="sub" id="gui-malus-count">5 actifs</span>
+                  </div>
+                  <div class="malus-list" id="gui-malus-list"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- TAB 2: DÉFIS (Pool actif + Ajout personnalisé OP) -->
+            <div class="gui-tab-panel" id="tab-defis">
+              <div class="gui-box pool-list-col">
+                <div class="gui-box-head mc-text">
+                  <span>LISTE DES DÉFIS DE LA ROUE (defis.json)</span>
+                  <span class="sub" id="defi-pool-count">7 actifs</span>
+                </div>
+                <div class="pool-scroll" id="defi-pool-list"></div>
+              </div>
+
+              <div class="gui-box editor-form-col">
+                <div class="gui-box-head mc-text">
+                  <span>+ RAJOUTER UN DÉFI (ADMIN OP)</span>
+                </div>
+                <form class="mc-form" id="form-add-defi">
+                  <div class="mc-field">
+                    <label>Type de défi</label>
+                    <select class="mc-select" id="new-defi-type">
+                      <option value="ITEM">ITEM — Récupérer un item/bloc</option>
+                      <option value="KILL">KILL — Tuer un mob</option>
+                      <option value="MINE">MINE — Miner un bloc</option>
+                      <option value="EAT">EAT — Manger un aliment</option>
+                    </select>
+                  </div>
+                  <div class="mc-field">
+                    <label>Nom affiché dans la roue &amp; HUD</label>
+                    <input class="mc-input" id="new-defi-name" type="text" placeholder="ex: Tuer 2 Creeper / Miner Or" required />
+                  </div>
+                  <div class="mc-row-2">
+                    <div class="mc-field">
+                      <label>ID Minecraft / Mod</label>
+                      <input class="mc-input" id="new-defi-target" type="text" value="minecraft:diamond" required />
+                    </div>
+                    <div class="mc-field">
+                      <label>Qté</label>
+                      <input class="mc-input" id="new-defi-count" type="number" min="1" max="64" value="1" required />
+                    </div>
+                  </div>
+                  <div class="form-hint">
+                    Sauvegardé sur le serveur dans <code>config/bingomalus/defis.json</code> et synchronisé à tous les joueurs.<br/>
+                    Commande : <code>/bingo defi add ...</code>
+                  </div>
+                  <button type="submit" class="mc-submit-btn mc-text">+ AJOUTER CE DÉFI À LA ROUE</button>
+                </form>
+              </div>
+            </div>
+
+            <!-- TAB 3: MALUS (Pool actif + Ajout personnalisé OP) -->
+            <div class="gui-tab-panel" id="tab-malus">
+              <div class="gui-box pool-list-col">
+                <div class="gui-box-head mc-text">
+                  <span>LISTE DES MALUS DE LA ROUE (malus.json)</span>
+                  <span class="sub" id="malus-pool-count">5 actifs</span>
+                </div>
+                <div class="pool-scroll" id="malus-pool-list"></div>
+              </div>
+
+              <div class="gui-box editor-form-col">
+                <div class="gui-box-head mc-text">
+                  <span>+ RAJOUTER UN MALUS (ADMIN OP)</span>
+                </div>
+                <form class="mc-form" id="form-add-malus">
+                  <div class="mc-field">
+                    <label>Catégorie de malus</label>
+                    <select class="mc-select" id="new-malus-type">
+                      <option value="COMMAND">COMMANDE — Exécuter n'importe quelle commande</option>
+                      <option value="POTION">POTION — Effet de potion vanilla/moddé</option>
+                      <option value="SABOTAGE">SABOTAGE — Contrôles / Shader client</option>
+                      <option value="AMBUSH">EMBUSCADE — Spawn mob à 3 blocs</option>
+                      <option value="TRAP">PIÈGE — Enclume / Toiles</option>
+                      <option value="DROP">INVENTAIRE — Supprimer stacks</option>
+                    </select>
+                  </div>
+                  <div class="mc-field">
+                    <label>Nom affiché dans la roue</label>
+                    <input class="mc-input" id="new-malus-name" type="text" placeholder="ex: Coup de Foudre / Lévitation" required />
+                  </div>
+                  <div class="mc-row-2">
+                    <div class="mc-field">
+                      <label>Paramètre / Commande</label>
+                      <input class="mc-input" id="new-malus-param" type="text" value="effect give {player} minecraft:levitation 10 1" required />
+                    </div>
+                    <div class="mc-field">
+                      <label>Durée (s)</label>
+                      <input class="mc-input" id="new-malus-dur" type="number" min="0" max="600" value="15" required />
+                    </div>
+                  </div>
+                  <div class="form-hint">
+                    Supporte <code>{player}</code> dans les commandes serveur ! Sauvegardé dans <code>config/bingomalus/malus.json</code>.<br/>
+                    Commande : <code>/bingo malus add ...</code>
+                  </div>
+                  <button type="submit" class="mc-submit-btn crimson mc-text">+ AJOUTER CE MALUS À LA ROUE</button>
+                </form>
+              </div>
+            </div>
+
+            <div class="gui-footer mc-text">
+              <span>Défi : <strong id="gui-footer-target">Lanterne des âmes</strong> • Malus en jeu : <strong style="color:#ff6b6b" id="gui-footer-malus">Inversion G/D (20s)</strong></span>
+              <span>[B] / [Échap] Fermer</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Hover Tooltip -->
+        <div class="mc-tooltip" id="mc-tooltip"></div>
+
+        <!-- Blueprint Dimension Overlay -->
+        <div class="blueprint-layer" id="blueprint-layer">
+          <div class="bp-box" id="bp-hud" style="top:16px; left:16px; width:340px; height:340px;">
+            <span class="bp-label" style="top:-22px; left:0;">HUD Overlay: x=8, y=8 | w=170 mc-px (Défi + Malus en jeu + Chrono + Scores)</span>
+          </div>
+          <div class="bp-box" style="top:28px; left:392px; width:496px; height:86px;">
+            <span class="bp-label" style="bottom:-22px; left:0;">Bannière Alerte Malus: centrée, y=14 | 248×43 mc-px</span>
+          </div>
+          <div class="bp-box" style="top:4px; right:4px; width:210px; height:58px; border-color:#f59e0b; background:rgba(245,158,11,0.08);">
+            <span class="bp-label" style="bottom:-22px; right:0; background:#b45309;">Zone libre Vanilla Potions (Top-Right)</span>
+          </div>
+          <div class="bp-box" id="bp-gui" style="top:120px; left:260px; width:760px; height:480px; display:none;">
+            <span class="bp-label" style="top:-22px; left:0;">BingoMenuScreen [B]: 380×240 mc-px (Onglets Partie / Défis OP / Malus OP)</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ─── Summary Specs Cards ─── -->
+  <section class="specs-grid">
+    <div class="spec-card">
+      <h2>1. Roue Multijoueur Synchronisée</h2>
+      <ul class="spec-list">
+        <li><span>Déclenchement Admin</span><code>/bingo start</code> / <code>/bingo spin</code></li>
+        <li><span>Synchronisation réseau</span><code>SpinWheelPacket (ALL)</code></li>
+        <li><span>Tirage simultané</span><code>1 Défi + 1 Malus communs</code></li>
+        <li><span>Animation &amp; Audio</span><code>Ease-out 4.5s + NoteBlock ticks</code></li>
+      </ul>
+    </div>
+    <div class="spec-card">
+      <h2>2. Défis Extensibles à Volonté</h2>
+      <ul class="spec-list">
+        <li><span>Fichier JSON éditable</span><code>config/bingomalus/defis.json</code></li>
+        <li><span>Types natifs</span><code>ITEM, KILL, MINE, EAT</code></li>
+        <li><span>Ajout en jeu (OP)</span><code>Onglet [B] Défis</code> / <code>/bingo defi add</code></li>
+        <li><span>Rechargement à chaud</span><code>/bingo reload</code></li>
+      </ul>
+    </div>
+    <div class="spec-card">
+      <h2>3. Malus Extensibles à Volonté</h2>
+      <ul class="spec-list">
+        <li><span>Fichier JSON éditable</span><code>config/bingomalus/malus.json</code></li>
+        <li><span>Types natifs + libre</span><code>5 catégories + COMMAND {player}</code></li>
+        <li><span>Ajout en jeu (OP)</span><code>Onglet [B] Malus</code> / <code>/bingo malus add</code></li>
+        <li><span>Sécurité serveur</span><code>Permission OP lvl 2 vérifiée</code></li>
+      </ul>
+    </div>
+  </section>
+
+<script>
+(() => {
+  /* ─── 1. Pixel-Art 16x16 Minecraft Icons ─── */
+  function createIcon(fn) {
+    const c = document.createElement('canvas');
+    c.width = 16; c.height = 16;
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    fn(g);
+    return c;
+  }
+  function px(g, x, y, w, h, col) { g.fillStyle = col; g.fillRect(x, y, w, h); }
+
+  const ICONS = {
+    soul_lantern: createIcon(g => {
+      px(g,7,1,2,1,'#3c424c'); px(g,6,2,1,2,'#545c6a'); px(g,9,2,1,2,'#545c6a');
+      px(g,5,4,6,1,'#2c313a'); px(g,4,5,8,2,'#3c424c'); px(g,5,5,6,1,'#586070');
+      px(g,4,7,8,6,'#1f232b'); px(g,5,7,6,6,'#0d4f5c'); px(g,6,8,4,4,'#22d3ee');
+      px(g,7,9,2,2,'#cffafe'); px(g,4,7,1,6,'#4b5362'); px(g,11,7,1,6,'#2c313a');
+      px(g,4,13,8,2,'#3c424c'); px(g,5,13,6,1,'#586070');
+    }),
+    redstone_block: createIcon(g => {
+      px(g,2,2,12,12,'#7f1d1d'); px(g,3,2,10,4,'#dc2626'); px(g,4,3,8,2,'#ef4444');
+      px(g,2,6,6,8,'#b91c1c'); px(g,3,7,4,6,'#dc2626'); px(g,8,6,6,8,'#7f1d1d'); px(g,9,7,4,6,'#991b1b');
+      px(g,4,3,2,1,'#fca5a5'); px(g,3,8,2,2,'#f87171'); px(g,10,8,2,2,'#ef4444');
+      px(g,2,2,12,1,'#450a0a'); px(g,2,13,12,1,'#450a0a'); px(g,2,2,1,12,'#450a0a'); px(g,13,2,1,12,'#450a0a');
+    }),
+    diamond: createIcon(g => {
+      px(g,5,2,6,1,'#0e7490'); px(g,3,3,10,2,'#06b6d4'); px(g,2,5,12,3,'#22d3ee');
+      px(g,3,8,10,2,'#06b6d4'); px(g,4,10,8,2,'#0891b2'); px(g,6,12,4,2,'#0e7490');
+      px(g,5,3,4,2,'#a5f3fc'); px(g,4,5,3,3,'#cffafe'); px(g,7,5,3,4,'#67e8f9');
+    }),
+    golden_apple: createIcon(g => {
+      px(g,8,1,2,1,'#78350f'); px(g,7,2,2,2,'#92400e'); px(g,4,4,8,1,'#ca8a04');
+      px(g,3,5,10,7,'#eab308'); px(g,4,12,8,2,'#ca8a04'); px(g,5,14,6,1,'#854d0e');
+      px(g,4,6,3,3,'#fef08a'); px(g,5,6,1,2,'#fff'); px(g,10,7,2,4,'#a16207');
+    }),
+    ender_pearl: createIcon(g => {
+      px(g,5,2,6,12,'#064e3b'); px(g,3,4,10,8,'#064e3b'); px(g,4,3,8,10,'#0f766e');
+      px(g,5,4,6,8,'#14b8a6'); px(g,5,5,3,3,'#5eead4'); px(g,6,5,1,1,'#ccfbf1');
+    }),
+    compass: createIcon(g => {
+      px(g,5,2,6,12,'#374151'); px(g,3,4,10,8,'#374151'); px(g,4,3,8,10,'#6b7280');
+      px(g,5,4,6,8,'#1f2937'); px(g,4,5,8,6,'#111827'); px(g,8,4,2,3,'#ef4444'); px(g,7,7,2,2,'#e5e7eb');
+    }),
+    cake: createIcon(g => {
+      px(g,2,7,12,7,'#92400e'); px(g,2,6,12,3,'#f9fafb');
+      px(g,3,9,2,2,'#f9fafb'); px(g,7,9,3,2,'#f9fafb'); px(g,4,6,2,1,'#dc2626'); px(g,8,5,2,2,'#ef4444');
+    }),
+    emerald: createIcon(g => {
+      px(g,6,2,4,12,'#047857'); px(g,4,4,8,8,'#10b981'); px(g,5,3,6,10,'#059669');
+      px(g,5,5,3,5,'#6ee7b7'); px(g,6,5,1,3,'#d1fae5');
+    }),
+    obsidian: createIcon(g => {
+      px(g,2,2,12,12,'#140f1f'); px(g,3,3,10,10,'#1e1630'); px(g,4,4,3,3,'#3b2663');
+      px(g,9,6,3,3,'#4c3282'); px(g,5,10,3,2,'#2e1d4f'); px(g,10,10,2,2,'#5b3c9c');
+    }),
+    skeleton: createIcon(g => {
+      px(g,2,2,12,12,'#d1d5db'); px(g,3,3,10,10,'#e5e7eb');
+      px(g,4,6,3,2,'#1f2937'); px(g,9,6,3,2,'#1f2937'); px(g,7,8,2,2,'#4b5563');
+      px(g,4,11,8,2,'#1f2937'); px(g,5,11,1,2,'#d1d5db'); px(g,8,11,1,2,'#d1d5db'); px(g,10,11,1,2,'#d1d5db');
+    }),
+    potion: createIcon(g => {
+      px(g,6,1,4,2,'#92400e'); px(g,5,3,6,1,'#cbd5e1'); px(g,6,4,4,2,'#94a3b8');
+      px(g,4,6,8,8,'#64748b'); px(g,3,7,10,6,'#94a3b8'); px(g,5,14,6,1,'#475569');
+      px(g,4,8,8,5,'#9333ea'); px(g,5,7,6,6,'#a855f7'); px(g,5,8,2,3,'#e9d5ff');
+    }),
+    sabotage: createIcon(g => {
+      px(g,4,2,8,12,'#3b0764'); px(g,2,4,12,8,'#581c87'); px(g,3,5,10,6,'#f43f5e');
+      px(g,5,4,6,8,'#fb7185'); px(g,7,4,2,8,'#0f0514'); px(g,5,6,1,2,'#fff');
+      px(g,1,2,3,1,'#ffd700'); px(g,12,13,3,1,'#ffd700');
+    }),
+    chest: createIcon(g => {
+      px(g,2,3,12,11,'#451a03'); px(g,3,4,10,9,'#b45309'); px(g,3,4,10,3,'#d97706');
+      px(g,2,7,12,1,'#291002'); px(g,7,6,2,3,'#facc15'); px(g,11,10,4,4,'#dc2626'); px(g,12,11,2,2,'#fecaca');
+    }),
+    creeper: createIcon(g => {
+      px(g,1,1,14,14,'#38bdf8'); px(g,2,2,12,12,'#22c55e'); px(g,3,3,10,10,'#16a34a');
+      px(g,4,5,3,3,'#052e16'); px(g,9,5,3,3,'#052e16'); px(g,7,8,2,3,'#052e16');
+      px(g,6,9,4,3,'#052e16'); px(g,6,11,1,2,'#052e16'); px(g,9,11,1,2,'#052e16');
+    }),
+    anvil: createIcon(g => {
+      px(g,2,3,12,4,'#4b5563'); px(g,3,3,10,1,'#9ca3af'); px(g,5,7,6,3,'#374151');
+      px(g,3,10,10,4,'#374151'); px(g,4,10,8,1,'#6b7280'); px(g,2,13,12,1,'#111827');
+    }),
+    command: createIcon(g => {
+      px(g,2,2,12,12,'#9a3412'); px(g,3,3,10,10,'#c2410c'); px(g,4,4,8,8,'#ea580c');
+      px(g,6,6,4,4,'#14b8a6'); px(g,7,7,2,2,'#fde047');
+      px(g,2,2,2,2,'#431407'); px(g,12,2,2,2,'#431407'); px(g,2,12,2,2,'#431407'); px(g,12,12,2,2,'#431407');
+    }),
+    pickaxe: createIcon(g => {
+      for (let i = 0; i < 9; i++) px(g, 2+i, 13-i, 2, 2, '#78350f');
+      px(g,5,2,6,2,'#22d3ee'); px(g,11,3,2,2,'#06b6d4'); px(g,12,5,2,5,'#0891b2'); px(g,6,2,4,1,'#a5f3fc');
+    }),
+    sword: createIcon(g => {
+      for (let i = 0; i < 8; i++) px(g, 6+i, 9-i, 2, 2, '#d1d5db');
+      px(g,12,2,2,2,'#fff'); px(g,4,8,4,4,'#92400e'); px(g,2,12,3,2,'#78350f');
+    }),
+    torch: createIcon(g => { px(g,7,6,2,8,'#78350f'); px(g,6,3,4,4,'#f97316'); px(g,7,2,2,3,'#fde047'); }),
+    bread: createIcon(g => { px(g,3,6,10,6,'#b45309'); px(g,4,5,8,6,'#d97706'); px(g,5,6,6,2,'#fbbf24'); }),
+    iron_ingot: createIcon(g => { px(g,5,3,6,2,'#e5e7eb'); px(g,3,5,10,3,'#d1d5db'); px(g,2,8,12,4,'#9ca3af'); }),
+    star: createIcon(g => { px(g,7,1,2,14,'#eab308'); px(g,1,7,14,2,'#eab308'); px(g,4,4,8,8,'#facc15'); px(g,6,6,4,4,'#fef9c3'); })
+  };
+
+  function paintIcon(canvas, key) {
+    if (!canvas) return;
+    const src = ICONS[key] || ICONS.star;
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
+  }
+
+  /* ─── 2. Overworld Pixel Scene + Vanilla Bottom ─── */
+  function drawWorld() {
+    const c = document.getElementById('world-canvas');
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    const W = c.width, H = c.height;
+    const sky = g.createLinearGradient(0, 0, 0, H * 0.62);
+    sky.addColorStop(0, '#5a8ef4'); sky.addColorStop(0.65, '#89b6fa'); sky.addColorStop(1, '#bdd8ff');
+    g.fillStyle = sky; g.fillRect(0, 0, W, H);
+    px(g,240,20,22,22,'#fef9c3'); px(g,243,23,16,16,'#fff');
+    [[28,22,46,8],[118,16,62,10],[202,36,38,7],[272,26,42,8]].forEach(([x,y,w,h]) => {
+      px(g,x,y,w,h,'rgba(255,255,255,0.92)'); px(g,x,y+h-2,w,2,'rgba(203,213,225,0.85)');
+    });
+    const hills = [96,96,92,92,88,84,84,88,92,96,98,94,90,82,78,78,82,86,90,94,98,96,92,88,86,86,90,94,92,88,80,76,74,76,82,88,92,96,94,90];
+    const step = W / hills.length;
+    hills.forEach((y, i) => { px(g,i*step,y,step+1,H-y,'#6e8b9c'); px(g,i*step,y,step+1,3,'#7aa188'); });
+    for (let x = 0; x < W; x += 8) {
+      const gy = Math.floor(104 + Math.sin(x * 0.032) * 8 + Math.cos(x * 0.08) * 3);
+      px(g,x,gy,8,4,(x/8)%2===0?'#5a9b3d':'#4f8f34');
+      px(g,x,gy+4,8,12,(x/8)%2===0?'#79553a':'#6b4931');
+      px(g,x,gy+16,8,H-gy,(x/8)%2===0?'#6b7280':'#5f6673');
+    }
+    for (let i = 0; i < 42; i++) {
+      const rx = 148 + Math.sin(i * 0.16) * 24 - i * 0.5;
+      px(g, rx, 108 + i * 1.7, 16 + i * 0.9, 3, i % 3 === 0 ? '#3b82f6' : '#2563eb');
+    }
+    for (let y = 126; y < H; y += 6) {
+      for (let x = 0; x < W; x += 10) {
+        const d = Math.abs(x - (142 - (y - 126) * 0.4));
+        if (d < 14 + (y - 126) * 0.45) px(g,x,y,10,6,((x+y)/2)%2===0?'#2563eb':'#1d4ed8');
+        else px(g,x,y,10,6,((x/10+y/6)%2===0)?'#4f9133':'#46822d');
+      }
+    }
+    const drawTree = (tx, ty, s) => {
+      px(g,tx,ty-14*s,5*s,16*s,'#634329'); px(g,tx+1*s,ty-14*s,2*s,16*s,'#7a5436');
+      px(g,tx-8*s,ty-26*s,21*s,12*s,'#2e6b21'); px(g,tx-6*s,ty-30*s,17*s,10*s,'#3b822b');
+      px(g,tx-3*s,ty-33*s,11*s,5*s,'#4ca137');
+    };
+    drawTree(76,112,1.1); drawTree(224,110,1.25); drawTree(274,118,1.4); drawTree(178,106,0.85);
+    g.save(); g.translate(278,146); g.rotate(-0.35);
+    px(g,4,16,22,34,'#1e88a8'); px(g,6,4,16,16,'#d8a47f'); px(g,-2,-20,5,30,'#6b4226');
+    px(g,-18,-26,30,6,'#22d3ee'); px(g,-22,-21,7,7,'#06b6d4'); px(g,8,-21,7,7,'#0891b2'); px(g,-14,-26,20,2,'#a5f3fc');
+    g.restore();
+  }
+
+  function buildVanillaBottom() {
+    const hearts = document.getElementById('mc-hearts');
+    for (let i = 0; i < 10; i++) {
+      const c = document.createElement('canvas'); c.width = 9; c.height = 9; c.style.width = '18px'; c.style.height = '18px';
+      const g = c.getContext('2d');
+      px(g,1,1,3,2,'#000'); px(g,5,1,3,2,'#000'); px(g,0,2,9,3,'#000'); px(g,1,5,7,2,'#000'); px(g,2,7,5,1,'#000'); px(g,4,8,1,1,'#000');
+      if (i < 8) { px(g,1,2,3,3,'#dc2626'); px(g,5,2,3,3,'#dc2626'); px(g,2,5,5,2,'#b91c1c'); px(g,2,2,1,1,'#fca5a5'); }
+      else { px(g,1,2,7,3,'#2b1b1b'); }
+      hearts.appendChild(c);
+    }
+    const hunger = document.getElementById('mc-hunger');
+    for (let i = 0; i < 10; i++) {
+      const c = document.createElement('canvas'); c.width = 9; c.height = 9; c.style.width = '18px'; c.style.height = '18px';
+      const g = c.getContext('2d');
+      px(g,2,1,5,5,'#000'); px(g,1,2,7,3,'#000'); px(g,5,5,3,3,'#000');
+      if (i > 0) { px(g,2,2,5,3,'#b45309'); px(g,3,2,3,1,'#f59e0b'); px(g,6,6,2,2,'#fef3c7'); }
+      else { px(g,2,2,5,3,'#2b241d'); }
+      hunger.appendChild(c);
+    }
+    const slots = [{k:'pickaxe'},{k:'sword'},{k:'torch',n:'24'},{k:'bread',n:'11'},{k:'iron_ingot',n:'16'},{k:'ender_pearl',n:'3'},{k:'compass'},{},{}];
+    const hb = document.getElementById('mc-hotbar');
+    slots.forEach((s, idx) => {
+      const d = document.createElement('div'); d.className = 'mc-hotbar-slot' + (idx === 0 ? ' selected' : '');
+      if (s.k) { const c = document.createElement('canvas'); c.width=16; c.height=16; c.style.width='30px'; c.style.height='30px'; paintIcon(c, s.k); d.appendChild(c); }
+      if (s.n) { const sp = document.createElement('span'); sp.className='slot-count mc-text'; sp.textContent=s.n; d.appendChild(sp); }
+      hb.appendChild(d);
+    });
+  }
+
+  /* ─── 3. State (Extensible Pools for Défis & Malus!) ─── */
+  const state = {
+    round: 4,
+    targetScore: 5,
+    totalSeconds: 180,
+    remainingSeconds: 102,
+    timerRunning: false,
+    guiOpen: false,
+    activeTab: 'overview',
+    blueprintOn: false,
+    wheelSpinning: false,
+
+    defiPool: [
+      { id: 'd1', type: 'ITEM', target: 'minecraft:soul_lantern', count: 1, name: 'Lanterne des âmes', icon: 'soul_lantern', enabled: true, custom: false },
+      { id: 'd2', type: 'ITEM', target: 'minecraft:redstone_block', count: 1, name: 'Bloc de Redstone', icon: 'redstone_block', enabled: true, custom: false },
+      { id: 'd3', type: 'ITEM', target: 'minecraft:golden_apple', count: 1, name: 'Pomme dorée', icon: 'golden_apple', enabled: true, custom: false },
+      { id: 'd4', type: 'ITEM', target: 'minecraft:obsidian', count: 4, name: '4× Obsidienne', icon: 'obsidian', enabled: true, custom: false },
+      { id: 'd5', type: 'KILL', target: 'minecraft:skeleton', count: 2, name: 'Tuer 2× Squelettes', icon: 'skeleton', enabled: true, custom: false },
+      { id: 'd6', type: 'ITEM', target: 'minecraft:cake', count: 1, name: 'Gâteau', icon: 'cake', enabled: true, custom: false },
+      { id: 'd7', type: 'MINE', target: 'minecraft:emerald_ore', count: 1, name: 'Miner 1× Émeraude', icon: 'emerald', enabled: true, custom: false }
+    ],
+
+    malusPool: [
+      { id: 'm1', type: 'POTION', mode: 'potion', icon: 'potion', name: 'Potions lourdes', short: 'Lenteur II, Nausée, Cécité ou Fatigue II', param: 'minecraft:slowness', durationSec: 45, durationBadge: '45s', enabled: true, custom: false },
+      { id: 'm2', type: 'SABOTAGE', mode: 'invert', icon: 'sabotage', name: 'Inversion G/D', short: 'Inversion contrôles gauche/droite (Client)', param: 'INVERT_CONTROLS', durationSec: 20, durationBadge: '20s', enabled: true, custom: false },
+      { id: 'm3', type: 'SABOTAGE', mode: 'flip', icon: 'sabotage', name: 'Écran Retourné / Flou', short: 'Shader flip.json ou wobble.json (Client)', param: 'SHADER_FLIP', durationSec: 20, durationBadge: '20s', enabled: true, custom: false },
+      { id: 'm4', type: 'DROP', mode: 'drop', icon: 'chest', name: 'Perte d\'inventaire', short: 'Supprime 1 stack non-vide aléatoire', param: 'stacks=1', durationSec: 0, durationBadge: 'Inst.', enabled: true, custom: false },
+      { id: 'm5', type: 'AMBUSH', mode: 'ambush', icon: 'creeper', name: 'Embuscade Hostile', short: 'Creeper chargé, Sorcière ou 2× Squelettes', param: 'minecraft:creeper[powered]', durationSec: 0, durationBadge: 'Mob', enabled: true, custom: false },
+      { id: 'm6', type: 'TRAP', mode: 'trap', icon: 'anvil', name: 'Piège Enclume / Toiles', short: 'Enclume à y+8 ou toiles temporaires (12s)', param: 'ANVIL_OR_COBWEB', durationSec: 12, durationBadge: 'Piège', enabled: true, custom: false }
+    ],
+
+    currentDefiId: 'd1',
+    currentMalusId: 'm2',
+    activeMalus: null,
+
+    players: [
+      { name: 'AlexCraft', score: 3, isMe: false, color: '#38bdf8', status: 'ok', statusText: '● En recherche' },
+      { name: 'Vous (Admin)', score: 2, isMe: true, color: '#eab308', status: 'ok', statusText: '● En recherche' },
+      { name: 'NetherKing', score: 1, isMe: false, color: '#a855f7', status: 'malus', statusText: '⚠ Lenteur II (31s)' },
+      { name: 'PixelMiner', score: 0, isMe: false, color: '#ef4444', status: 'dead', statusText: '☠ Mort → Malus' }
+    ],
+
+    history: [
+      { round: 1, icon: 'diamond', name: 'Diamant', malusName: 'Potions lourdes', status: 'found', winner: 'AlexCraft', time: '01:12' },
+      { round: 2, icon: 'ender_pearl', name: 'Perle de l\'Ender', malusName: 'Embuscade Hostile', status: 'failed', winner: null, time: 'Expiré → Malus tous' },
+      { round: 3, icon: 'compass', name: 'Boussole', malusName: 'Perte d\'inventaire', status: 'found', winner: 'Vous (Admin)', time: '00:54' },
+      { round: 4, icon: 'soul_lantern', name: 'Lanterne des âmes', malusName: 'Inversion G/D', status: 'active', winner: null, time: 'En cours' }
+    ]
+  };
+
+  function getCurrentDefi() {
+    return state.defiPool.find(d => d.id === state.currentDefiId) || state.defiPool[0];
+  }
+  function getCurrentMalus() {
+    return state.malusPool.find(m => m.id === state.currentMalusId) || state.malusPool[0];
+  }
+  function formatTime(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+  }
+
+  /* ─── 4. Render HUD & GUI ─── */
+  function renderHud() {
+    const defi = getCurrentDefi();
+    const roundMalus = getCurrentMalus();
+
+    document.getElementById('hud-round-label').textContent = `Manche #${state.round}`;
+    document.getElementById('hud-defi-type').textContent = defi.type;
+    document.getElementById('hud-item-name').textContent = defi.name;
+    document.getElementById('hud-goal-label').textContent = `Objectif : ${state.targetScore} pts`;
+    paintIcon(document.getElementById('hud-target-canvas'), defi.icon);
+
+    paintIcon(document.getElementById('hud-round-malus-icon'), roundMalus.icon);
+    document.getElementById('hud-round-malus-name').textContent = roundMalus.name;
+    document.getElementById('hud-round-malus-dur').textContent = roundMalus.durationBadge;
+
+    const ratio = Math.max(0, Math.min(1, state.remainingSeconds / state.totalSeconds));
+    const isCrit = state.remainingSeconds <= 30;
+    const isWarn = !isCrit && ratio <= 0.5;
+
+    document.getElementById('bingo-hud').classList.toggle('critical', isCrit);
+    const tv = document.getElementById('hud-timer-value');
+    tv.className = 'hud-timer-value mc-text' + (isCrit ? ' critical' : isWarn ? ' warn' : '');
+    tv.textContent = isCrit ? `${formatTime(state.remainingSeconds)} !` : formatTime(state.remainingSeconds);
+
+    const fill = document.getElementById('hud-progress-fill');
+    fill.className = 'hud-progress-fill' + (isCrit ? ' critical' : isWarn ? ' warn' : '');
+    fill.style.width = `${(ratio * 100).toFixed(1)}%`;
+
+    const pill = document.getElementById('hud-status-pill');
+    pill.className = 'hud-status-pill mc-text' + (isCrit ? ' critical' : isWarn ? ' warn' : '');
+    pill.textContent = isCrit ? '⚠ CRITIQUE < 30s' : isWarn ? '● DÉPÊCHEZ-VOUS' : '● EN COURS';
+
+    const sorted = [...state.players].sort((a, b) => b.score - a.score);
+    const sb = document.getElementById('hud-scoreboard-rows');
+    sb.innerHTML = '';
+    sorted.forEach((p, idx) => {
+      const rank = idx + 1;
+      const rc = rank === 1 ? 'rank-1' : rank === 2 ? 'rank-2' : rank === 3 ? 'rank-3' : 'rank-other';
+      let pips = '';
+      for (let i = 0; i < state.targetScore; i++) {
+        pips += `<span class="pip${i < p.score ? ' filled' : ''}${i < p.score && rank === 1 ? ' gold' : ''}"></span>`;
+      }
+      const row = document.createElement('div');
+      row.className = 'score-row mc-text' + (p.isMe ? ' is-me' : '');
+      row.innerHTML = `
+        <div class="score-left">
+          <span class="rank-tag ${rc}">${rank === 1 ? '★1' : '#' + rank}</span>
+          <span class="score-name">${p.name}</span>
+        </div>
+        <div class="score-right">
+          <div class="score-pips">${pips}</div>
+          <span class="score-num">${p.score}/${state.targetScore}</span>
+        </div>`;
+      sb.appendChild(row);
+    });
+
+    const chip = document.getElementById('hud-active-malus');
+    if (state.activeMalus && state.activeMalus.chipLabel && state.activeMalus.remaining > 0) {
+      chip.classList.add('visible');
+      document.getElementById('chip-malus-name').textContent = state.activeMalus.chipLabel;
+      document.getElementById('chip-malus-time').textContent = `${Math.ceil(state.activeMalus.remaining)}s`;
+      document.getElementById('chip-malus-fill').style.width = `${(state.activeMalus.remaining / state.activeMalus.total) * 100}%`;
+    } else {
+      chip.classList.remove('visible');
+    }
+
+    const bpHud = document.getElementById('bp-hud');
+    const wrap = document.getElementById('bingo-hud-wrap');
+    if (bpHud && wrap) bpHud.style.height = `${wrap.offsetHeight}px`;
+  }
+
+  function renderGui() {
+    const defi = getCurrentDefi();
+    const roundMalus = getCurrentMalus();
+    paintIcon(document.getElementById('gui-logo-icon'), 'star');
+    document.getElementById('gui-footer-target').textContent = defi.name;
+    document.getElementById('gui-footer-malus').textContent = `${roundMalus.name} (${roundMalus.durationBadge})`;
+
+    // Tab 1: History Grid
+    const found = state.history.filter(h => h.status === 'found').length;
+    const failed = state.history.filter(h => h.status === 'failed').length;
+    document.getElementById('gui-history-summary').textContent = `${found} trouvé${found>1?'s':''} • ${failed} expiré${failed>1?'s':''}`;
+
+    const grid = document.getElementById('gui-history-grid');
+    grid.innerHTML = '';
+    for (let i = 0; i < 10; i++) {
+      const e = state.history[i];
+      const slot = document.createElement('div');
+      slot.className = 'history-slot mc-slot' + (e ? (e.status === 'active' ? ' current' : '') : ' empty');
+      if (e) {
+        slot.innerHTML = `<span class="slot-round-num mc-text">#${e.round}</span>`;
+        const c = document.createElement('canvas'); c.width=16; c.height=16; paintIcon(c, e.icon); slot.appendChild(c);
+        const b = document.createElement('span'); b.className = `slot-badge mc-text ${e.status}`;
+        b.textContent = e.status === 'found' ? '✓' : e.status === 'failed' ? '✕' : '?';
+        slot.appendChild(b);
+        slot.addEventListener('mouseenter', ev => {
+          const lines = e.status === 'found'
+            ? [{text:`Manche #${e.round} — Réussi par ${e.winner}`, cls:'green'}, {text:`Malus en jeu : ${e.malusName}`, cls:'red'}, {text:`Temps : ${e.time}`, cls:'muted'}]
+            : e.status === 'failed'
+            ? [{text:`Manche #${e.round} — Temps écoulé`, cls:'red'}, {text:`Malus infligé : ${e.malusName}`, cls:'red'}, {text:e.time, cls:'muted'}]
+            : [{text:`Manche #${e.round} — Défi commun actif`, cls:'green'}, {text:`Malus en jeu : ${e.malusName}`, cls:'red'}, {text:`Temps restant : ${formatTime(state.remainingSeconds)}`, cls:'muted'}];
+          showTooltip(ev, e.name, lines);
+        });
+        slot.addEventListener('mousemove', moveTooltip);
+        slot.addEventListener('mouseleave', hideTooltip);
+      } else {
+        slot.innerHTML = `<span class="slot-round-num mc-text">#${i+1}</span>`;
+      }
+      grid.appendChild(slot);
+    }
+
+    // Tab 1: Players
+    const plist = document.getElementById('gui-players-list');
+    plist.innerHTML = '';
+    [...state.players].sort((a, b) => b.score - a.score).forEach(p => {
+      const row = document.createElement('div');
+      row.className = 'player-status-row mc-text' + (p.isMe ? ' is-me' : '');
+      const head = document.createElement('canvas'); head.className='player-head'; head.width=8; head.height=8;
+      const hg = head.getContext('2d');
+      px(hg,0,0,8,8,'#d8a47f'); px(hg,0,0,8,2,p.color); px(hg,1,3,2,1,'#111'); px(hg,5,3,2,1,'#111'); px(hg,2,6,4,1,'#7c4a32');
+      const left = document.createElement('div'); left.className='player-left'; left.appendChild(head);
+      const ns = document.createElement('span'); ns.textContent = p.name; left.appendChild(ns);
+      const st = document.createElement('span');
+      st.className = 'player-status-pill ' + (p.status === 'ok' ? 'st-ok' : p.status === 'malus' ? 'st-malus' : 'st-dead');
+      st.textContent = p.statusText;
+      const sc = document.createElement('span'); sc.className='player-score-col'; sc.textContent = `${p.score}/${state.targetScore}`;
+      row.append(left, st, sc);
+      plist.appendChild(row);
+    });
+
+    // Tab 1: Active Malus catalog
+    const enabledMalus = state.malusPool.filter(m => m.enabled);
+    document.getElementById('gui-malus-count').textContent = `${enabledMalus.length} actifs`;
+    const mlist = document.getElementById('gui-malus-list');
+    mlist.innerHTML = '';
+    enabledMalus.forEach(m => {
+      const el = document.createElement('div'); el.className = 'malus-item';
+      const slot = document.createElement('div'); slot.className = 'malus-item-slot mc-slot';
+      const c = document.createElement('canvas'); c.width=16; c.height=16; paintIcon(c, m.icon); slot.appendChild(c);
+      const info = document.createElement('div'); info.className = 'malus-item-info mc-text';
+      info.innerHTML = `<div class="malus-item-name">${m.custom ? '✦ ' : ''}${m.name}</div><div class="malus-item-sub">${m.short}</div>`;
+      const dur = document.createElement('span'); dur.className = 'malus-dur-badge mc-text'; dur.textContent = m.durationBadge;
+      el.append(slot, info, dur);
+      el.addEventListener('mouseenter', ev => {
+        showTooltip(ev, `⚠ ${m.name}`, [
+          { text: `Type : ${m.type} • Durée : ${m.durationBadge}`, cls: 'red' },
+          { text: m.short, cls: '' },
+          { text: `Paramètre : ${m.param}`, cls: 'muted' }
+        ]);
+      });
+      el.addEventListener('mousemove', moveTooltip);
+      el.addEventListener('mouseleave', hideTooltip);
+      mlist.appendChild(el);
+    });
+
+    // Tab 2: Défi Pool Editor
+    const activeDefis = state.defiPool.filter(d => d.enabled).length;
+    document.getElementById('defi-pool-count').textContent = `${activeDefis}/${state.defiPool.length} actifs`;
+    const dList = document.getElementById('defi-pool-list');
+    dList.innerHTML = '';
+    state.defiPool.forEach(d => {
+      const row = document.createElement('div');
+      row.className = 'pool-row mc-text' + (d.enabled ? '' : ' disabled') + (d.custom ? ' custom' : '');
+      const iconBox = document.createElement('div'); iconBox.className = 'pool-row-icon mc-slot';
+      const c = document.createElement('canvas'); c.width=16; c.height=16; paintIcon(c, d.icon); iconBox.appendChild(c);
+      const info = document.createElement('div'); info.className = 'pool-row-info';
+      info.innerHTML = `<div class="pool-row-title">${d.custom ? '✦ ' : ''}${d.name}</div><div class="pool-row-meta">[${d.type}] ${d.target} ×${d.count}</div>`;
+      const tog = document.createElement('button');
+      tog.className = 'pool-toggle-btn' + (d.enabled ? '' : ' off');
+      tog.textContent = d.enabled ? 'ON' : 'OFF';
+      tog.onclick = () => {
+        if (d.enabled && state.defiPool.filter(x => x.enabled).length <= 1) return;
+        d.enabled = !d.enabled; renderGui();
+      };
+      row.append(iconBox, info, tog);
+      if (d.custom) {
+        const del = document.createElement('button'); del.className = 'pool-del-btn'; del.textContent = '✕';
+        del.onclick = () => { state.defiPool = state.defiPool.filter(x => x.id !== d.id); renderGui(); };
+        row.appendChild(del);
+      }
+      dList.appendChild(row);
+    });
+
+    // Tab 3: Malus Pool Editor
+    const activeMal = state.malusPool.filter(m => m.enabled).length;
+    document.getElementById('malus-pool-count').textContent = `${activeMal}/${state.malusPool.length} actifs`;
+    const mpList = document.getElementById('malus-pool-list');
+    mpList.innerHTML = '';
+    state.malusPool.forEach(m => {
+      const row = document.createElement('div');
+      row.className = 'pool-row mc-text' + (m.enabled ? '' : ' disabled') + (m.custom ? ' custom' : '');
+      const iconBox = document.createElement('div'); iconBox.className = 'pool-row-icon mc-slot';
+      const c = document.createElement('canvas'); c.width=16; c.height=16; paintIcon(c, m.icon); iconBox.appendChild(c);
+      const info = document.createElement('div'); info.className = 'pool-row-info';
+      info.innerHTML = `<div class="pool-row-title">${m.custom ? '✦ ' : ''}${m.name}</div><div class="pool-row-meta">[${m.type}] ${m.param} (${m.durationBadge})</div>`;
+      const tog = document.createElement('button');
+      tog.className = 'pool-toggle-btn' + (m.enabled ? '' : ' off');
+      tog.textContent = m.enabled ? 'ON' : 'OFF';
+      tog.onclick = () => {
+        if (m.enabled && state.malusPool.filter(x => x.enabled).length <= 1) return;
+        m.enabled = !m.enabled; renderGui();
+      };
+      row.append(iconBox, info, tog);
+      if (m.custom) {
+        const del = document.createElement('button'); del.className = 'pool-del-btn'; del.textContent = '✕';
+        del.onclick = () => { state.malusPool = state.malusPool.filter(x => x.id !== m.id); renderGui(); };
+        row.appendChild(del);
+      }
+      mpList.appendChild(row);
+    });
+  }
+
+  /* ─── 5. Synchronized Spin Wheel Animation! ─── */
+  function launchSpinWheel() {
+    if (state.wheelSpinning) return;
+    setGuiOpen(false);
+    clearMalusEffects();
+
+    const activeDefis = state.defiPool.filter(d => d.enabled);
+    const activeMalus = state.malusPool.filter(m => m.enabled);
+    if (!activeDefis.length || !activeMalus.length) return;
+
+    state.wheelSpinning = true;
+    const nextRound = state.round + 1;
+    const winDefi = activeDefis[Math.floor(Math.random() * activeDefis.length)];
+    const winMalus = activeMalus[Math.floor(Math.random() * activeMalus.length)];
+
+    const backdrop = document.getElementById('wheel-backdrop');
+    document.getElementById('wheel-header-title').textContent = `🎰 ROUE DU SERVEUR — MANCHE #${nextRound}`;
+    document.getElementById('reel-defi-status').textContent = 'Rotation synchronisée...';
+    document.getElementById('reel-malus-status').textContent = 'Rotation synchronisée...';
+    document.getElementById('wheel-result-summary').innerHTML = 'L\'admin a lancé la roue — tirage commun en cours pour tous les joueurs...';
+    document.getElementById('btn-wheel-close').style.display = 'none';
+    backdrop.classList.add('visible');
+
+    const CARD_STEP = 120; // 112px card + 8px gap
+    const WIN_INDEX = 28;
+    const TOTAL_CARDS = 36;
+    const VIEWPORT_CENTER = 644 / 2;
+
+    function buildReel(trackEl, pool, winner, isMalus) {
+      trackEl.innerHTML = '';
+      trackEl.style.transition = 'none';
+      trackEl.style.transform = 'translateX(0px)';
+      let winCardEl = null;
+      for (let i = 0; i < TOTAL_CARDS; i++) {
+        const item = (i === WIN_INDEX) ? winner : pool[Math.floor(Math.random() * pool.length)];
+        const card = document.createElement('div');
+        card.className = 'reel-card' + (isMalus ? ' malus-card' : '') + (item.custom ? ' custom-card' : '');
+        if (i === WIN_INDEX) winCardEl = card;
+        const c = document.createElement('canvas'); c.width=16; c.height=16; paintIcon(c, item.icon);
+        const nm = document.createElement('div'); nm.className='reel-card-name mc-text'; nm.textContent = item.name;
+        const tag = document.createElement('span'); tag.className='reel-card-tag mc-text';
+        tag.textContent = isMalus ? item.durationBadge : item.type;
+        card.append(tag, c, nm);
+        trackEl.appendChild(card);
+      }
+      return winCardEl;
+    }
+
+    const trackDefi = document.getElementById('reel-track-defi');
+    const trackMalus = document.getElementById('reel-track-malus');
+    const winCardDefi = buildReel(trackDefi, activeDefis, winDefi, false);
+    const winCardMalus = buildReel(trackMalus, activeMalus, winMalus, true);
+
+    const targetXDefi = -(WIN_INDEX * CARD_STEP + 56 - VIEWPORT_CENTER);
+    const targetXMalus = -(WIN_INDEX * CARD_STEP + 56 - VIEWPORT_CENTER);
+
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        trackDefi.style.transition = 'transform 3.4s cubic-bezier(0.12, 0.88, 0.16, 1)';
+        trackDefi.style.transform = `translateX(${targetXDefi}px)`;
+
+        trackMalus.style.transition = 'transform 4.2s cubic-bezier(0.10, 0.86, 0.14, 1)';
+        trackMalus.style.transform = `translateX(${targetXMalus}px)`;
+      });
+    });
+
+    setTimeout(() => {
+      winCardDefi.classList.add('winner');
+      document.getElementById('reel-defi-status').textContent = `✓ VERROUILLÉ : ${winDefi.name}`;
+    }, 3450);
+
+    setTimeout(() => {
+      winCardMalus.classList.add('winner');
+      document.getElementById('reel-malus-status').textContent = `⚠ VERROUILLÉ : ${winMalus.name} (${winMalus.durationBadge})`;
+      document.getElementById('wheel-result-summary').innerHTML =
+        `Défi commun : <strong class="g">${winDefi.name}</strong> &nbsp;|&nbsp; Malus en jeu : <strong class="r">${winMalus.name}</strong>`;
+      document.getElementById('btn-wheel-close').style.display = 'inline-flex';
+
+      // Apply round to state!
+      state.round = nextRound;
+      state.currentDefiId = winDefi.id;
+      state.currentMalusId = winMalus.id;
+      state.remainingSeconds = state.totalSeconds;
+      const prevActive = state.history.find(h => h.status === 'active');
+      if (prevActive) { prevActive.status = 'failed'; prevActive.time = 'Remplacé par tirage'; }
+      if (state.history.length >= 10) state.history.shift();
+      state.history.push({ round: nextRound, icon: winDefi.icon, name: winDefi.name, malusName: winMalus.name, status: 'active', winner: null, time: 'En cours' });
+      renderHud();
+      renderGui();
+      state.wheelSpinning = false;
+    }, 4250);
+  }
+
+  document.getElementById('btn-wheel-close').addEventListener('click', () => {
+    document.getElementById('wheel-backdrop').classList.remove('visible');
+  });
+
+  /* ─── 6. Add Custom Défi & Custom Malus Handlers ─── */
+  document.getElementById('form-add-defi').addEventListener('submit', e => {
+    e.preventDefault();
+    const type = document.getElementById('new-defi-type').value;
+    const name = document.getElementById('new-defi-name').value.trim();
+    const target = document.getElementById('new-defi-target').value.trim() || 'minecraft:diamond';
+    const count = parseInt(document.getElementById('new-defi-count').value, 10) || 1;
+    const iconMap = { ITEM: 'diamond', KILL: 'skeleton', MINE: 'pickaxe', EAT: 'golden_apple' };
+    state.defiPool.unshift({
+      id: 'dc_' + Date.now(), type, target, count, name,
+      icon: iconMap[type] || 'star', enabled: true, custom: true
+    });
+    document.getElementById('new-defi-name').value = '';
+    renderGui();
+  });
+
+  document.getElementById('form-add-malus').addEventListener('submit', e => {
+    e.preventDefault();
+    const type = document.getElementById('new-malus-type').value;
+    const name = document.getElementById('new-malus-name').value.trim();
+    const param = document.getElementById('new-malus-param').value.trim();
+    const dur = parseInt(document.getElementById('new-malus-dur').value, 10) || 0;
+    const iconMap = { COMMAND: 'command', POTION: 'potion', SABOTAGE: 'sabotage', AMBUSH: 'creeper', TRAP: 'anvil', DROP: 'chest' };
+    const modeMap = { COMMAND: 'command', POTION: 'potion', SABOTAGE: 'invert', AMBUSH: 'ambush', TRAP: 'trap', DROP: 'drop' };
+    state.malusPool.unshift({
+      id: 'mc_' + Date.now(), type, mode: modeMap[type] || 'command', icon: iconMap[type] || 'command',
+      name, short: `Custom [${type}] : ${param}`, param,
+      durationSec: dur, durationBadge: dur > 0 ? `${dur}s` : 'Inst.', enabled: true, custom: true
+    });
+    document.getElementById('new-malus-name').value = '';
+    renderGui();
+  });
+
+  /* ─── 7. Tooltips & Malus Trigger Simulation ─── */
+  const tooltipEl = document.getElementById('mc-tooltip');
+  function showTooltip(e, title, lines) {
+    tooltipEl.innerHTML = `<div class="mc-tooltip-title mc-text">${title}</div>` +
+      lines.map(l => `<div class="mc-tooltip-line mc-text ${l.cls||''}">${l.text}</div>`).join('');
+    tooltipEl.classList.add('visible'); moveTooltip(e);
+  }
+  function moveTooltip(e) {
+    const r = document.getElementById('mc-screen').getBoundingClientRect();
+    const s = r.width / 1280;
+    let x = (e.clientX - r.left)/s + 16, y = (e.clientY - r.top)/s - 10;
+    if (x + 280 > 1265) x -= 296;
+    if (y + 110 > 705) y -= 95;
+    tooltipEl.style.left = `${x}px`; tooltipEl.style.top = `${y}px`;
+  }
+  function hideTooltip() { tooltipEl.classList.remove('visible'); }
+
+  let bannerHideTimer = null;
+  function clearMalusEffects() {
+    document.getElementById('mc-screen').classList.remove('sabotage-flip', 'sabotage-wobble');
+    document.getElementById('sabotage-vignette').classList.remove('visible');
+    document.getElementById('actionbar-sabotage').classList.remove('visible');
+    document.getElementById('vanilla-potions').classList.remove('visible');
+    document.getElementById('malus-banner').classList.remove('visible', 'positive');
+    state.activeMalus = null;
+    const me = state.players.find(p => p.isMe);
+    if (me) { me.status = 'ok'; me.statusText = '● En recherche'; }
+    renderHud(); renderGui();
+  }
+
+  function triggerMalus(mode) {
+    clearMalusEffects();
+    if (bannerHideTimer) clearTimeout(bannerHideTimer);
+    if (mode === 'none') return;
+    const screen = document.getElementById('mc-screen');
+    const banner = document.getElementById('malus-banner');
+    const vig = document.getElementById('sabotage-vignette');
+    const ab = document.getElementById('actionbar-sabotage');
+    const vp = document.getElementById('vanilla-potions');
+    const me = state.players.find(p => p.isMe);
+
+    const defs = {
+      potion:  { icon:'potion', kicker:'⚠ MALUS DÉCLENCHÉ !', title:'Potions lourdes : Lenteur II', desc:'Lenteur II + Nausée (45s) — Icône vanilla en haut à droite', badge:'45s', chip:'Lenteur II', total:45 },
+      invert:  { icon:'sabotage', kicker:'⚠ SABOTAGE CLIENT ACTIF !', title:'Inversion Contrôles Gauche / Droite', desc:'Mouvements latéraux inversés pendant 20s !', badge:'20s', chip:'Inversion G/D', total:20 },
+      wobble:  { icon:'sabotage', kicker:'⚠ SABOTAGE CLIENT ACTIF !', title:'Distorsion Visuelle (Shader Flou)', desc:'Post-traitement shaders/post/wobble.json actif (20s)', badge:'20s', chip:'Shader Flou', total:20 },
+      flip:    { icon:'sabotage', kicker:'⚠ SABOTAGE CLIENT ACTIF !', title:'Caméra Retournée (180°)', desc:'Post-traitement shaders/post/flip.json actif (20s)', badge:'20s', chip:'Écran Retourné', total:20 },
+      drop:    { icon:'chest', kicker:'⚠ MALUS INVENTAIRE !', title:'Perte d\'inventaire', desc:'Stack supprimé aléatoirement : 16× Lingot de fer', badge:'INST.', chip:null, total:5 },
+      ambush:  { icon:'creeper', kicker:'⚠ EMBUSCADE HOSTILE !', title:'Creeper chargé apparu à 3 blocs !', desc:'Spawn sécurisé derrière le joueur', badge:'MOB', chip:null, total:5 },
+      trap:    { icon:'anvil', kicker:'⚠ PIÈGE ENVIRONNEMENTAL !', title:'Chute d\'enclume au-dessus de vous !', desc:'Enclume lâchée à y + 8 blocs (ou toiles 12s)', badge:'PIÈGE', chip:'Piège actif', total:12 },
+      command: { icon:'command', kicker:'⚠ MALUS PERSONNALISÉ (JSON) !', title:'Commande Serveur Custom', desc:'Exécution : effect give @p minecraft:levitation 10 1', badge:'15s', chip:'Malus Custom', total:15 }
+    };
+    const cfg = defs[mode] || defs.invert;
+
+    if (mode === 'potion') { paintIcon(document.getElementById('vanilla-potion-icon'), 'potion'); vp.classList.add('visible'); me.status='malus'; me.statusText='⚠ Lenteur II (45s)'; }
+    if (mode === 'invert') { vig.classList.add('visible'); ab.textContent='⇄ CONTRÔLES GAUCHE / DROITE INVERSÉS (20s)'; ab.classList.add('visible'); me.status='malus'; me.statusText='⚠ Inversion G/D (20s)'; }
+    if (mode === 'wobble') { screen.classList.add('sabotage-wobble'); vig.classList.add('visible'); ab.textContent='◉ VISION TROUBLÉE — SABOTAGE (20s)'; ab.classList.add('visible'); me.status='malus'; me.statusText='⚠ Shader Flou (20s)'; }
+    if (mode === 'flip')   { screen.classList.add('sabotage-flip'); vig.classList.add('visible'); ab.textContent='↕ ÉCRAN RETOURNÉ — SABOTAGE (20s)'; ab.classList.add('visible'); me.status='malus'; me.statusText='⚠ Écran Retourné (20s)'; }
+    if (mode === 'drop' || mode === 'ambush' || mode === 'trap' || mode === 'command') { vig.classList.add('visible'); setTimeout(() => vig.classList.remove('visible'), 1800); }
+
+    paintIcon(document.getElementById('banner-icon-canvas'), cfg.icon);
+    document.getElementById('banner-kicker').textContent = cfg.kicker;
+    document.getElementById('banner-title').textContent = cfg.title;
+    document.getElementById('banner-desc').textContent = cfg.desc;
+    document.getElementById('banner-badge').textContent = cfg.badge;
+    document.getElementById('banner-progress-fill').style.width = '100%';
+    banner.classList.remove('positive'); banner.classList.add('visible');
+    state.activeMalus = { type: mode, chipLabel: cfg.chip, remaining: cfg.total, total: cfg.total };
+    renderHud(); renderGui();
+  }
+
+  function simulateFound() {
+    clearMalusEffects();
+    const me = state.players.find(p => p.isMe);
+    const defi = getCurrentDefi();
+    me.score = Math.min(state.targetScore, me.score + 1);
+    const active = state.history.find(h => h.status === 'active');
+    if (active) { active.status = 'found'; active.winner = me.name; active.time = formatTime(state.totalSeconds - state.remainingSeconds); }
+
+    const banner = document.getElementById('malus-banner');
+    paintIcon(document.getElementById('banner-icon-canvas'), defi.icon);
+    document.getElementById('banner-kicker').textContent = '★ DÉFI RÉUSSI ! (+1 POINT)';
+    document.getElementById('banner-title').textContent = `${me.name} a validé : ${defi.name}`;
+    document.getElementById('banner-desc').textContent = 'En attente de l\'admin : cliquez sur "Lancer la Roue" ou /bingo spin !';
+    document.getElementById('banner-badge').textContent = `${me.score}/${state.targetScore}`;
+    banner.classList.add('positive', 'visible');
+    renderHud(); renderGui();
+  }
+
+  /* ─── 8. Navigation, Tabs & Scaling ─── */
+  function setGuiTab(tab) {
+    state.activeTab = tab;
+    document.querySelectorAll('.gui-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    document.querySelectorAll('.gui-tab-panel').forEach(p => p.classList.toggle('active', p.id === `tab-${tab}`));
+    hideTooltip();
+  }
+
+  function setGuiOpen(open, tab) {
+    state.guiOpen = open;
+    if (tab) setGuiTab(tab);
+    document.getElementById('gui-backdrop').classList.toggle('visible', open);
+    document.getElementById('btn-view-hud').classList.toggle('active', !open);
+    document.getElementById('btn-view-gui').classList.toggle('active', open && state.activeTab === 'overview');
+    document.getElementById('btn-view-defis').classList.toggle('active', open && state.activeTab === 'defis');
+    document.getElementById('btn-view-malus').classList.toggle('active', open && state.activeTab === 'malus');
+    document.getElementById('bp-gui').style.display = open ? 'block' : 'none';
+    hideTooltip();
+  }
+
+  function updateScale() {
+    const outer = document.getElementById('viewport-outer');
+    const screen = document.getElementById('mc-screen');
+    if (!outer || !screen) return;
+    screen.style.transform = `scale(${outer.clientWidth / 1280})`;
+  }
+  window.addEventListener('resize', updateScale);
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(updateScale).observe(document.getElementById('viewport-outer'));
+
+  document.querySelectorAll('.gui-tab').forEach(b => b.addEventListener('click', () => setGuiOpen(true, b.dataset.tab)));
+  document.getElementById('btn-view-hud').addEventListener('click', () => setGuiOpen(false));
+  document.getElementById('btn-view-gui').addEventListener('click', () => setGuiOpen(true, 'overview'));
+  document.getElementById('btn-view-defis').addEventListener('click', () => setGuiOpen(true, 'defis'));
+  document.getElementById('btn-view-malus').addEventListener('click', () => setGuiOpen(true, 'malus'));
+  document.getElementById('gui-close-btn').addEventListener('click', () => setGuiOpen(false));
+  document.getElementById('btn-spin-wheel').addEventListener('click', launchSpinWheel);
+  document.getElementById('gui-btn-spin').addEventListener('click', launchSpinWheel);
+  document.getElementById('btn-blueprint').addEventListener('click', e => {
+    state.blueprintOn = !state.blueprintOn;
+    e.currentTarget.classList.toggle('active', state.blueprintOn);
+    document.getElementById('blueprint-layer').classList.toggle('visible', state.blueprintOn);
+  });
+
+  function setTimerPreset(sec, id) {
+    state.remainingSeconds = sec;
+    ['btn-timer-normal','btn-timer-warn','btn-timer-crit'].forEach(k => document.getElementById(k).classList.toggle('active', k === id));
+    renderHud();
+  }
+  document.getElementById('btn-timer-normal').addEventListener('click', () => setTimerPreset(102, 'btn-timer-normal'));
+  document.getElementById('btn-timer-warn').addEventListener('click', () => setTimerPreset(48, 'btn-timer-warn'));
+  document.getElementById('btn-timer-crit').addEventListener('click', () => setTimerPreset(19, 'btn-timer-crit'));
+  document.getElementById('btn-timer-run').addEventListener('click', e => {
+    state.timerRunning = !state.timerRunning;
+    e.currentTarget.classList.toggle('active', state.timerRunning);
+    e.currentTarget.textContent = state.timerRunning ? '⏸ Pause' : '▶ Chrono Live';
+  });
+  document.getElementById('btn-trigger-malus').addEventListener('click', () => {
+    const v = document.getElementById('select-malus').value;
+    triggerMalus(v === 'none' ? 'invert' : v);
+    if (v === 'none') document.getElementById('select-malus').value = 'invert';
+  });
+  document.getElementById('select-malus').addEventListener('change', e => triggerMalus(e.target.value));
+  document.getElementById('btn-found-item').addEventListener('click', simulateFound);
+
+  window.addEventListener('keydown', e => {
+    if (['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)) return;
+    if (e.key === 'b' || e.key === 'B') { e.preventDefault(); setGuiOpen(!state.guiOpen); }
+    else if (e.key === 'Escape' && state.guiOpen) setGuiOpen(false);
+  });
+
+  setInterval(() => {
+    if (!state.timerRunning || state.wheelSpinning) return;
+    if (state.remainingSeconds > 0) state.remainingSeconds -= 1;
+    else {
+      const m = getCurrentMalus();
+      triggerMalus(m.mode || 'invert');
+      state.remainingSeconds = state.totalSeconds;
+    }
+    if (state.activeMalus && state.activeMalus.remaining > 0) {
+      state.activeMalus.remaining = Math.max(0, state.activeMalus.remaining - 1);
+      const rem = Math.ceil(state.activeMalus.remaining);
+      document.getElementById('banner-badge').textContent = `${rem}s`;
+      document.getElementById('banner-progress-fill').style.width = `${(state.activeMalus.remaining/state.activeMalus.total)*100}%`;
+      if (state.activeMalus.remaining <= 0) clearMalusEffects();
+    }
+    renderHud();
+  }, 1000);
+
+  drawWorld(); buildVanillaBottom(); renderHud(); renderGui(); updateScale();
+})();
+</script>
+</body>
+</html>
