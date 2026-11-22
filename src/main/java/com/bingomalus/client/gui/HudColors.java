@@ -211,6 +211,7 @@ public final class HudColors {
         RenderSystem.scalef(scale, scale, 1.0F);
         mc.getItemRenderer().renderAndDecorateItem(stack, 0, 0);
         RenderSystem.popMatrix();
+        RenderSystem.disableDepthTest();
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.color4f(1.0F, 1.0F, 1.0F, 1.0F);

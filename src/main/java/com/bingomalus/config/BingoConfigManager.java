@@ -121,8 +121,8 @@ public class BingoConfigManager {
                     for (MalusDefinition m : parsed.maluses) {
                         m.normalize();
                     }
-                    // Migration vers v3 : malus "Toute la manche" + nouvelles contraintes fun YouTube (en gardant les custom)
-                    if (parsed.configVersion < 3) {
+                    // Migration vers v4 : retrait de env_trap + Turbo incontrôlable Vitesse X (en gardant les custom)
+                    if (parsed.configVersion < 4) {
                         MalusFile upgraded = createDefaultMalus();
                         for (MalusDefinition old : parsed.maluses) {
                             if (old.custom) {
@@ -131,7 +131,7 @@ public class BingoConfigManager {
                         }
                         this.malusFile = upgraded;
                         saveMalus();
-                        LOGGER.info("[BingoMalus] Migration automatique de malus.json vers v3 (malus toute la manche + contraintes fun).");
+                        LOGGER.info("[BingoMalus] Migration automatique de malus.json vers v4 (retrait env_trap + Turbo Vitesse X).");
                         return;
                     }
                     this.malusFile = parsed;
@@ -218,7 +218,7 @@ public class BingoConfigManager {
 
     private MalusFile createDefaultMalus() {
         MalusFile mf = new MalusFile();
-        mf.configVersion = 3;
+        mf.configVersion = 4;
 
         // ─── Contraintes de gameplay fun style YouTube (TOUTE LA MANCHE : durationSeconds = 0) ───
         mf.maluses.add(new MalusDefinition(
@@ -305,8 +305,8 @@ public class BingoConfigManager {
                 "minecraft:feather", true, false, 12));
         mf.maluses.add(new MalusDefinition(
                 "hyper_speed", "Turbo incontrôlable",
-                "Vitesse III permanente toute la manche",
-                MalusCategory.POTION, "minecraft:speed:2", 0,
+                "Vitesse X (+200%) totalement incontrôlable toute la manche",
+                MalusCategory.POTION, "minecraft:speed:9", 0,
                 "minecraft:sugar", true, false, 11));
         mf.maluses.add(new MalusDefinition(
                 "tiny_stomach", "Faim constante",
@@ -347,11 +347,6 @@ public class BingoConfigManager {
                 "Creeper chargé, Sorcière ou 2× Squelettes à 3 blocs",
                 MalusCategory.AMBUSH, "RANDOM_AMBUSH", 0,
                 "minecraft:creeper_head", true, false, 7));
-        mf.maluses.add(new MalusDefinition(
-                "env_trap", "Piège Enclume / Toiles",
-                "Chute d'enclume au-dessus ou toiles temporaires",
-                MalusCategory.TRAP, "RANDOM_TRAP", 12,
-                "minecraft:anvil", true, false, 7));
         return mf;
     }
 

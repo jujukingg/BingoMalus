@@ -47,6 +47,10 @@ public class ClientEvents {
         }
         if (state.isSneakForced()) {
             input.shiftKeyDown = true;
+            if (!event.getPlayer().isCrouching()) {
+                input.forwardImpulse *= 0.3F;
+                input.leftImpulse *= 0.3F;
+            }
         }
     }
 
@@ -57,17 +61,36 @@ public class ClientEvents {
 
     @SubscribeEvent
     public void onClientTick(TickEvent.ClientTickEvent event) {
+        Minecraft mc = Minecraft.getInstance();
+        ClientBingoState state = ClientBingoState.get();
+
+        // Blocage sprint dès START du tick pour éviter tout tremblement de FOV
+        if (event.phase == TickEvent.Phase.START) {
+            if (mc.player != null && state.isSprintBlocked()) {
+                mc.options.keySprint.setDown(false);
+                if (mc.player.isSprinting()) {
+                    mc.player.setSprinting(false);
+                }
+            }
+            return;
+        }
+
         if (event.phase != TickEvent.Phase.END) {
             return;
         }
-        Minecraft mc = Minecraft.getInstance();
-        ClientBingoState state = ClientBingoState.get();
 
         if (mc.level == null || mc.player == null) {
             if (state.hasActiveSabotage()) {
                 state.clearSabotage();
             }
             return;
+        }
+
+        // Maintien du shader client même si le joueur change de vue (F5) ou respawn
+        if (state.hasActiveSabotage()
+                && (state.activeSabotageCode == com.bingomalus.network.TriggerMalusPacket.SABOTAGE_WOBBLE
+                || state.activeSabotageCode == com.bingomalus.network.TriggerMalusPacket.SABOTAGE_FLIP)) {
+            ClientShaderHelper.ensureShaderActive(state.activeSabotageCode);
         }
 
         // Progression fluide du chrono de manche entre deux syncs serveur (décompte ou compteur ∞)

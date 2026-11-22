@@ -6,7 +6,9 @@ import net.minecraft.block.Blocks;
 import net.minecraft.entity.ai.attributes.AttributeModifier;
 import net.minecraft.entity.ai.attributes.Attributes;
 import net.minecraft.entity.ai.attributes.ModifiableAttributeInstance;
+import net.minecraft.entity.item.ItemEntity;
 import net.minecraft.entity.player.ServerPlayerEntity;
+import net.minecraft.inventory.container.WorkbenchContainer;
 import net.minecraft.item.Food;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -155,6 +157,10 @@ public final class MalusRuleHandler {
             stripArmor(player, 0L);
         } else if ("HOTBAR_ONLY".equals(p)) {
             enforceHotbarOnly(player, 0L);
+        } else if ("NO_CRAFTING_TABLE".equals(p)) {
+            if (player.containerMenu instanceof WorkbenchContainer) {
+                player.closeContainer();
+            }
         } else if ("NO_SPRINT".equals(p)) {
             player.setSprinting(false);
         }
@@ -251,7 +257,8 @@ public final class MalusRuleHandler {
             }
             return item == Items.COD || item == Items.COOKED_COD
                     || item == Items.SALMON || item == Items.COOKED_SALMON
-                    || item == Items.TROPICAL_FISH || item == Items.PUFFERFISH;
+                    || item == Items.TROPICAL_FISH || item == Items.PUFFERFISH
+                    || item == Items.RABBIT_STEW;
         }
         if (p.startsWith("FORBID_ITEM:")) {
             ResourceLocation rl = item.getRegistryName();
@@ -298,6 +305,7 @@ public final class MalusRuleHandler {
                 ItemStack toDrop = held.copy();
                 player.inventory.setItem(player.inventory.selected, ItemStack.EMPTY);
                 player.inventory.setChanged();
+                player.inventoryMenu.broadcastChanges();
                 player.drop(toDrop, true);
                 sendThrottledWarning(player, "Mains glissantes ! Vous avez lâché " + toDrop.getHoverName().getString() + " !", serverTick);
             }
@@ -325,13 +333,17 @@ public final class MalusRuleHandler {
                     }
                 }
                 if (!moved) {
-                    player.drop(copy, true);
+                    ItemEntity dropped = player.drop(copy, true);
+                    if (dropped != null) {
+                        dropped.setPickUpDelay(60);
+                    }
                     droppedAny = true;
                 }
             }
         }
         if (droppedAny) {
             player.inventory.setChanged();
+            player.inventoryMenu.broadcastChanges();
             sendThrottledWarning(player, "Hotbar uniquement (9 slots max) !", serverTick);
         }
     }
@@ -351,6 +363,7 @@ public final class MalusRuleHandler {
         }
         if (strippedAny) {
             player.inventory.setChanged();
+            player.inventoryMenu.broadcastChanges();
             player.playNotifySound(SoundEvents.ITEM_BREAK, SoundCategory.PLAYERS, 0.7F, 1.2F);
             sendThrottledWarning(player, "Armure interdite pendant toute la manche !", serverTick);
         }
@@ -384,8 +397,15 @@ public final class MalusRuleHandler {
             return;
         }
         ModifiableAttributeInstance attr = player.getAttribute(Attributes.MAX_HEALTH);
-        if (attr != null && attr.getModifier(HEALTH_MODIFIER_UUID) != null) {
-            attr.removeModifier(HEALTH_MODIFIER_UUID);
+        if (attr != null) {
+            AttributeModifier existing = attr.getModifier(HEALTH_MODIFIER_UUID);
+            if (existing != null) {
+                double restored = Math.max(0.0D, -existing.getAmount());
+                attr.removeModifier(HEALTH_MODIFIER_UUID);
+                if (player.isAlive() && restored > 0.0D) {
+                    player.setHealth(Math.min(player.getMaxHealth(), player.getHealth() + (float) restored));
+                }
+            }
         }
     }
 

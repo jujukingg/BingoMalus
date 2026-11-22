@@ -27,6 +27,7 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.SoundCategory;
 import net.minecraft.util.SoundEvents;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.text.TranslationTextComponent;
 import net.minecraft.world.World;
 import net.minecraft.world.server.ServerWorld;
 import net.minecraftforge.fml.network.PacketDistributor;
@@ -322,7 +323,7 @@ public class MalusExecutor {
             if (sb.length() > 0) {
                 sb.append(" + ");
             }
-            sb.append(spec.effect.getDisplayName().getString());
+            sb.append(new TranslationTextComponent(spec.effect.getDescriptionId()).getString());
             if (spec.amplifier > 0) {
                 sb.append(" ").append(spec.amplifier + 1);
             }
@@ -365,6 +366,7 @@ public class MalusExecutor {
             }
         }
         player.inventory.setChanged();
+        player.inventoryMenu.broadcastChanges();
         player.playNotifySound(SoundEvents.ITEM_BREAK, SoundCategory.PLAYERS, 1.0F, 0.85F);
         return "Stack supprimé : " + lostDesc.toString();
     }
@@ -418,7 +420,7 @@ public class MalusExecutor {
                         world.addFreshEntity(entity);
                     }
                 }
-                return count + "× " + type.getDescription().getString() + " apparu(s) à 3 blocs !";
+                return count + "× " + new TranslationTextComponent(type.getDescriptionId()).getString() + " apparu(s) à 3 blocs !";
             }
             spawnChargedCreeper(world, spawnPos);
             return "Embuscade : Creeper chargé à 3 blocs !";

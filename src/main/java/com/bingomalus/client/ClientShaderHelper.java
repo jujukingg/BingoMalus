@@ -40,6 +40,20 @@ public class ClientShaderHelper {
         }
     }
 
+    public static void ensureShaderActive(int sabotageCode) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.gameRenderer == null) {
+            return;
+        }
+        if (mc.gameRenderer.currentEffect() == null) {
+            if (sabotageCode == com.bingomalus.network.TriggerMalusPacket.SABOTAGE_WOBBLE) {
+                applyWobble();
+            } else if (sabotageCode == com.bingomalus.network.TriggerMalusPacket.SABOTAGE_FLIP) {
+                applyFlip();
+            }
+        }
+    }
+
     public static void clearShader() {
         if (!modShaderActive) {
             return;

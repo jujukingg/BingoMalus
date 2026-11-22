@@ -4,6 +4,16 @@ chcp 65001 > nul
 cd /d "%~dp0"
 set GRADLE_OPTS=-Xmx4G -Xms2G
 
+REM Contournement automatique si le cache global .gradle est verrouille par un processus Windows zombie
+powershell -NoProfile -Command "$p='%USERPROFILE%\.gradle\caches\journal-1\journal-1.lock'; if(!(Test-Path $p)){exit 0}; try{$f=[System.IO.File]::Open($p,'Open','ReadWrite','None');$f.Close();exit 0}catch{exit 1}" >nul 2>&1
+if errorlevel 1 (
+    set "GRADLE_USER_HOME=%~dp0.gradle-local"
+    if not exist "%~dp0.gradle-local\caches" mkdir "%~dp0.gradle-local\caches"
+    if not exist "%~dp0.gradle-local\wrapper" mklink /J "%~dp0.gradle-local\wrapper" "%USERPROFILE%\.gradle\wrapper" >nul
+    if not exist "%~dp0.gradle-local\caches\forge_gradle" mklink /J "%~dp0.gradle-local\caches\forge_gradle" "%USERPROFILE%\.gradle\caches\forge_gradle" >nul
+    if not exist "%~dp0.gradle-local\caches\modules-2" mklink /J "%~dp0.gradle-local\caches\modules-2" "%USERPROFILE%\.gradle\caches\modules-2" >nul
+)
+
 :menu
 cls
 echo ========================================================

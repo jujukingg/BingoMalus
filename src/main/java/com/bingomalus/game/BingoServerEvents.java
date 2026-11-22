@@ -146,6 +146,7 @@ public class BingoServerEvents {
             if (BingoGameManager.get().isBlockInteractBlockedByActiveRule(
                     player, event.getWorld().getBlockState(event.getPos()), event.getItemStack())) {
                 event.setCanceled(true);
+                player.inventoryMenu.broadcastChanges();
             }
         }
     }
@@ -155,6 +156,17 @@ public class BingoServerEvents {
         if (event.getPlayer() instanceof ServerPlayerEntity) {
             ServerPlayerEntity player = (ServerPlayerEntity) event.getPlayer();
             if (BingoGameManager.get().isItemBlockedByActiveRule(player, event.getItemStack())) {
+                event.setCanceled(true);
+                player.inventoryMenu.broadcastChanges();
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public void onItemUseStart(LivingEntityUseItemEvent.Start event) {
+        if (event.getEntityLiving() instanceof ServerPlayerEntity && !event.getItem().isEmpty()) {
+            ServerPlayerEntity player = (ServerPlayerEntity) event.getEntityLiving();
+            if (BingoGameManager.get().isItemBlockedByActiveRule(player, event.getItem())) {
                 event.setCanceled(true);
             }
         }

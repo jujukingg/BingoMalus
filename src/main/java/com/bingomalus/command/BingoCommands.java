@@ -2,6 +2,7 @@ package com.bingomalus.command;
 
 import com.bingomalus.config.BingoConfigManager;
 import com.bingomalus.game.BingoGameManager;
+import com.bingomalus.game.MalusTestRunner;
 import com.bingomalus.model.ChallengeDefinition;
 import com.bingomalus.model.ChallengeType;
 import com.bingomalus.model.MalusCategory;
@@ -24,6 +25,7 @@ import net.minecraft.potion.Effect;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.text.StringTextComponent;
 import net.minecraft.util.text.TextFormatting;
+import net.minecraft.util.text.TranslationTextComponent;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
@@ -211,7 +213,7 @@ public class BingoCommands {
             case POTION:
                 suggestWithTooltip(builder, "RANDOM_HEAVY", "Aléatoire (Lenteur II, Nausée, Cécité ou Fatigue II)");
                 suggestWithTooltip(builder, "minecraft:jump_boost:3,minecraft:slow_falling:0", "Gravité Lunaire (Saut IV + Chute lente)");
-                suggestWithTooltip(builder, "minecraft:speed:2", "Turbo incontrôlable (Vitesse III)");
+                suggestWithTooltip(builder, "minecraft:speed:9", "Turbo incontrôlable (Vitesse X)");
                 suggestWithTooltip(builder, "minecraft:nausea:0", "Nausée I");
                 suggestWithTooltip(builder, "minecraft:slowness:1", "Lenteur II");
                 suggestWithTooltip(builder, "minecraft:blindness:0", "Cécité I");
@@ -224,7 +226,7 @@ public class BingoCommands {
                 for (Effect eff : ForgeRegistries.POTIONS.getValues()) {
                     if (eff.getRegistryName() != null) {
                         suggestWithTooltip(builder, eff.getRegistryName().toString() + ":0",
-                                eff.getDisplayName().getString() + " (niveau 1)");
+                                new TranslationTextComponent(eff.getDescriptionId()).getString() + " (niveau 1)");
                     }
                 }
                 break;
@@ -278,6 +280,15 @@ public class BingoCommands {
         suggestWithTooltip(builder, "180", "3 minutes par manche (défaut)");
         suggestWithTooltip(builder, "300", "5 minutes par manche");
         suggestWithTooltip(builder, "600", "10 minutes par manche");
+        return builder.buildFuture();
+    };
+
+    private static final SuggestionProvider<CommandSource> SUGGEST_TEST_DELAYS = (ctx, builder) -> {
+        suggestWithTooltip(builder, "0", "Mode manuel (avance uniquement quand tu cliques ✔ BON / ✖ BUG)");
+        suggestWithTooltip(builder, "15", "15 secondes par malus");
+        suggestWithTooltip(builder, "20", "20 secondes par malus (recommandé)");
+        suggestWithTooltip(builder, "30", "30 secondes par malus");
+        suggestWithTooltip(builder, "45", "45 secondes par malus");
         return builder.buildFuture();
     };
 
@@ -350,6 +361,64 @@ public class BingoCommands {
                                     int score = BingoConfigManager.get().getSettings().targetScore;
                                     BingoGameManager.get().updateConfig(ctx.getSource().getServer(), dur, score);
                                     return 1;
+                                })))
+
+                .then(Commands.literal("testmalus")
+                        .then(Commands.literal("auto")
+                                .executes(ctx -> {
+                                    MalusTestRunner.get().startAutoTest(
+                                            ctx.getSource().getServer(),
+                                            MalusTestRunner.DEFAULT_AUTO_DELAY_SECONDS,
+                                            ctx.getSource().getTextName());
+                                    return 1;
+                                })
+                                .then(Commands.argument("delai_sec", IntegerArgumentType.integer(0, 120))
+                                        .suggests(SUGGEST_TEST_DELAYS)
+                                        .executes(ctx -> {
+                                            int delay = IntegerArgumentType.getInteger(ctx, "delai_sec");
+                                            MalusTestRunner.get().startAutoTest(
+                                                    ctx.getSource().getServer(), delay, ctx.getSource().getTextName());
+                                            return 1;
+                                        })))
+                        .then(Commands.literal("vote")
+                                .then(Commands.literal("ok")
+                                        .executes(ctx -> {
+                                            MalusTestRunner.get().recordVote(ctx.getSource().getServer(), true);
+                                            return 1;
+                                        }))
+                                .then(Commands.literal("fail")
+                                        .executes(ctx -> {
+                                            MalusTestRunner.get().recordVote(ctx.getSource().getServer(), false);
+                                            return 1;
+                                        })))
+                        .then(Commands.literal("pause")
+                                .executes(ctx -> {
+                                    MalusTestRunner.get().togglePause(ctx.getSource().getServer());
+                                    return 1;
+                                }))
+                        .then(Commands.literal("next")
+                                .executes(ctx -> {
+                                    MalusTestRunner.get().skipCurrent(ctx.getSource().getServer());
+                                    return 1;
+                                }))
+                        .then(Commands.literal("stop")
+                                .executes(ctx -> {
+                                    MalusTestRunner.get().stopTest(ctx.getSource().getServer());
+                                    return 1;
+                                }))
+                        .then(Commands.argument("id", StringArgumentType.word())
+                                .suggests(SUGGEST_MALUS_IDS)
+                                .executes(ctx -> {
+                                    String id = StringArgumentType.getString(ctx, "id");
+                                    boolean ok = BingoGameManager.get().testMalusNow(
+                                            ctx.getSource().getServer(), id, ctx.getSource().getTextName());
+                                    if (!ok) {
+                                        ctx.getSource().sendSuccess(new StringTextComponent(
+                                                TextFormatting.GOLD + "[BingoMalus] " + TextFormatting.RED
+                                                        + "Malus introuvable : " + id
+                                        ), false);
+                                    }
+                                    return ok ? 1 : 0;
                                 })))
 
                 .then(Commands.literal("reload")
@@ -548,6 +617,8 @@ public class BingoCommands {
                 + TextFormatting.YELLOW + "/bingo skip" + TextFormatting.GRAY + " | " + TextFormatting.YELLOW + "/bingo stop" + TextFormatting.GRAY + " — Passer ou arrêter\n"
                 + TextFormatting.YELLOW + "/bingo config <0=∞|sec> <score>" + TextFormatting.GRAY + " — Durée (0 = sans limite) & points\n"
                 + TextFormatting.YELLOW + "/bingo timer <off|sec>" + TextFormatting.GRAY + " — Désactiver ou changer la limite de temps\n"
+                + TextFormatting.YELLOW + "/bingo testmalus auto [sec|0=manuel]" + TextFormatting.GRAY + " — Teste tous les malus avec boutons cliquables\n"
+                + TextFormatting.YELLOW + "/bingo testmalus <id>" + TextFormatting.GRAY + " — Teste un malus précis immédiatement\n"
                 + TextFormatting.YELLOW + "/bingo defi add <ITEM|KILL|MINE|EAT> <id> <qté> [titre]\n"
                 + TextFormatting.YELLOW + "/bingo malus add <RULE|POTION|SABOTAGE|...> <0=Manche> \"Nom\" <param>\n"
                 + TextFormatting.GRAY + "Astuce : utilisez " + TextFormatting.AQUA + "[TAB]" + TextFormatting.GRAY + " sur chaque argument pour voir toutes les propositions !";
@@ -569,16 +640,16 @@ public class BingoCommands {
         String name = targetRl.getPath().replace('_', ' ');
         if (type == ChallengeType.KILL) {
             EntityType<?> et = ForgeRegistries.ENTITIES.getValue(targetRl);
-            if (et != null) name = et.getDescription().getString();
+            if (et != null) name = new TranslationTextComponent(et.getDescriptionId()).getString();
             return "Tuer " + count + "× " + name;
         }
         if (type == ChallengeType.MINE) {
             Block b = ForgeRegistries.BLOCKS.getValue(targetRl);
-            if (b != null) name = b.getName().getString();
+            if (b != null) name = new TranslationTextComponent(b.getDescriptionId()).getString();
             return "Miner " + count + "× " + name;
         }
         Item item = ForgeRegistries.ITEMS.getValue(targetRl);
-        if (item != null) name = item.getDescription().getString();
+        if (item != null) name = new TranslationTextComponent(item.getDescriptionId()).getString();
         if (type == ChallengeType.EAT) {
             return "Manger " + count + "× " + name;
         }

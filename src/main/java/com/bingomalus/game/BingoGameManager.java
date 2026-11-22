@@ -98,6 +98,7 @@ public class BingoGameManager {
     }
 
     public synchronized void resetOnServerLifecycle(MinecraftServer server) {
+        MalusTestRunner.get().reset(server);
         clearActiveRoundMalusForAll(server);
         MalusExecutor.clearTemporaryBlocks(server);
         MalusRuleHandler.clearWarningCache();
@@ -122,6 +123,7 @@ public class BingoGameManager {
     }
 
     public synchronized void startNewGame(MinecraftServer server, String initiatorName) {
+        MalusTestRunner.get().reset(server);
         BingoConfigManager.get(); // S'assure que les JSON sont chargés
         clearActiveRoundMalusForAll(server);
         MalusExecutor.clearTemporaryBlocks(server);
@@ -252,6 +254,9 @@ public class BingoGameManager {
         activeRoundPotionEffects = MalusExecutor.resolvePotionEffects(currentMalus, random);
         activeRoundSabotageCode = MalusExecutor.resolveSabotageCode(currentMalus, random);
 
+        // Synchronise d'abord la phase ROUND_ACTIVE chez tous les clients AVANT d'envoyer TriggerMalusPacket
+        syncAllPlayers(server);
+
         // Applique immédiatement le Malus commun à TOUS les joueurs en même temps que le Défi !
         if (BingoConfigManager.get().getSettings().applyMalusOnRoundStart) {
             for (ServerPlayerEntity player : server.getPlayerList().getPlayers()) {
@@ -264,6 +269,94 @@ public class BingoGameManager {
         }
 
         syncAllPlayers(server);
+    }
+
+    /**
+     * Applique directement un MalusDefinition pour la suite de test interactive (MalusTestRunner).
+     */
+    public synchronized void applySpecificMalusForTest(MinecraftServer server, MalusDefinition malus) {
+        clearActiveRoundMalusForAll(server);
+        MalusExecutor.clearTemporaryBlocks(server);
+        playerMalusTrackers.clear();
+        deadThisRound.clear();
+        pendingDeathMalus.clear();
+
+        if (phase != GamePhase.ROUND_ACTIVE) {
+            roundNumber++;
+            if (currentChallenge == null) {
+                currentChallenge = pickWeightedChallenge(BingoConfigManager.get());
+            }
+            phase = GamePhase.ROUND_ACTIVE;
+            roundTotalTicks = 0; // Sans limite pendant la session de test
+            roundRemainingTicks = 0;
+            roundProgress.clear();
+        }
+
+        currentMalus = malus;
+        currentMalus.normalize();
+        activeRoundMalusFullRound = currentMalus.category.isContinuous() && currentMalus.durationSeconds == 0;
+        activeRoundPotionEffects = MalusExecutor.resolvePotionEffects(currentMalus, random);
+        activeRoundSabotageCode = MalusExecutor.resolveSabotageCode(currentMalus, random);
+
+        syncAllPlayers(server);
+
+        for (ServerPlayerEntity player : server.getPlayerList().getPlayers()) {
+            scores.putIfAbsent(player.getUUID(), 0);
+            knownPlayerNames.put(player.getUUID(), player.getScoreboardName());
+            if (player.isAlive() && !player.isSpectator()) {
+                applyRoundMalusToPlayer(server, player, true);
+            }
+        }
+        syncAllPlayers(server);
+    }
+
+    /**
+     * Nettoie proprement tous les effets de test et repasse en IDLE sans afficher le podium.
+     */
+    public synchronized void stopTestQuietly(MinecraftServer server) {
+        clearActiveRoundMalusForAll(server);
+        MalusExecutor.clearTemporaryBlocks(server);
+        MalusRuleHandler.clearWarningCache();
+        playerMalusTrackers.clear();
+        pendingDeathMalus.clear();
+        deadThisRound.clear();
+        currentMalus = null;
+        phase = GamePhase.IDLE;
+        syncAllPlayers(server);
+    }
+
+    /**
+     * Applique immédiatement un malus précis par son ID pour test rapide OP (/bingo testmalus <id>).
+     */
+    public synchronized boolean testMalusNow(MinecraftServer server, String malusId, String initiatorName) {
+        MalusTestRunner.get().reset(server);
+        BingoConfigManager cfg = BingoConfigManager.get();
+        MalusDefinition found = null;
+        for (MalusDefinition m : cfg.getAllMaluses()) {
+            if (m.id != null && m.id.equalsIgnoreCase(malusId)) {
+                found = m;
+                break;
+            }
+        }
+        if (found == null) {
+            return false;
+        }
+        String givenKit;
+        if (found.category == MalusCategory.INVENTORY_LOSS) {
+            givenKit = MalusTestRunner.get().giveTestKitForMalus(server, found);
+            applySpecificMalusForTest(server, found);
+        } else {
+            applySpecificMalusForTest(server, found);
+            givenKit = MalusTestRunner.get().giveTestKitForMalus(server, found);
+        }
+        String kitSuffix = givenKit.isEmpty() ? "" : ("\n" + TextFormatting.AQUA + "🎒 Item(s) de test prêtés : " + TextFormatting.WHITE + givenKit + TextFormatting.GRAY + " (/bingo testmalus stop pour nettoyer)");
+        broadcastChat(server, new StringTextComponent(
+                TextFormatting.GOLD + "🧪 [BingoMalus Test] " + TextFormatting.WHITE + initiatorName
+                        + TextFormatting.GRAY + " a activé le malus : " + TextFormatting.RED + currentMalus.name
+                        + TextFormatting.GRAY + " [" + currentMalus.category.getShortLabel() + " " + currentMalus.getDurationBadge() + "]"
+                        + kitSuffix
+        ));
+        return true;
     }
 
     private void applyRoundMalusToPlayer(MinecraftServer server, ServerPlayerEntity player, boolean playSound) {
@@ -287,6 +380,7 @@ public class BingoGameManager {
     public synchronized void tick(MinecraftServer server) {
         serverTicks++;
         MalusExecutor.tickTemporaryBlocks(server, serverTicks);
+        MalusTestRunner.get().tick(server);
 
         if (phase == GamePhase.SPINNING) {
             spinTicksRemaining--;
@@ -320,8 +414,8 @@ public class BingoGameManager {
             }
         }
 
-        // Scan des inventaires toutes les 5 ticks pour les défis de type ITEM
-        if (currentChallenge != null && currentChallenge.type == ChallengeType.ITEM && serverTicks % 5 == 0) {
+        // Scan des inventaires toutes les 5 ticks pour les défis de type ITEM (ignoré pendant une suite de test malus)
+        if (!MalusTestRunner.get().isActive() && currentChallenge != null && currentChallenge.type == ChallengeType.ITEM && serverTicks % 5 == 0) {
             checkItemChallengeProgress(server);
             if (phase != GamePhase.ROUND_ACTIVE) {
                 return;
@@ -361,12 +455,12 @@ public class BingoGameManager {
     private int countMatchingItems(ServerPlayerEntity player, ResourceLocation targetRl) {
         int total = 0;
         for (ItemStack stack : player.inventory.items) {
-            if (!stack.isEmpty() && targetRl.equals(stack.getItem().getRegistryName())) {
+            if (!stack.isEmpty() && !MalusTestRunner.isTestItemStack(stack) && targetRl.equals(stack.getItem().getRegistryName())) {
                 total += stack.getCount();
             }
         }
         for (ItemStack stack : player.inventory.offhand) {
-            if (!stack.isEmpty() && targetRl.equals(stack.getItem().getRegistryName())) {
+            if (!stack.isEmpty() && !MalusTestRunner.isTestItemStack(stack) && targetRl.equals(stack.getItem().getRegistryName())) {
                 total += stack.getCount();
             }
         }
@@ -628,6 +722,7 @@ public class BingoGameManager {
     }
 
     public synchronized void stopGame(MinecraftServer server) {
+        MalusTestRunner.get().reset(server);
         clearActiveRoundMalusForAll(server);
         MalusExecutor.clearTemporaryBlocks(server);
         MalusRuleHandler.clearWarningCache();
