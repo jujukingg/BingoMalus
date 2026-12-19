@@ -1,0 +1,37 @@
+# IDE
+bin/
+out/
+*.launch
+.settings/
+.metadata/
+.classpath
+.project
+*.ipr
+*.iws
+*.iml
+.idea/
+.vscode/
+
+# Gradle
+build/
+.gradle/
+.gradle-local/
+mcmodsrepo/
+
+# Minecraft run directories & crash logs
+eclipse/
+run/
+run-data/
+hs_err_pid*.log
+replay_pid*.log
+crash-reports/
+
+# Local developer helpers
+start-test.bat
+launch-all.bat
+preview.html
+
+# OS & misc
+.DS_Store
+Thumbs.db
+forge*changelog.txt
